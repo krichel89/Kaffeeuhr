@@ -21,6 +21,11 @@ public class MainActivity extends Activity {
     private static final int REQ_AUDIO = 1;
     private WebView web;
     private PermissionRequest pending;
+    private boolean asking;   // Berechtigungsdialog ist gerade offen
+
+    private boolean hasMic() {
+        return checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED;
+    }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -29,7 +34,8 @@ public class MainActivity extends Activity {
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
 
         // Mikrofon-Berechtigung gleich beim Start abfragen
-        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+        if (!hasMic()) {
+            asking = true;
             requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, REQ_AUDIO);
         }
 
@@ -61,11 +67,16 @@ public class MainActivity extends Activity {
             @Override
             public void onPermissionRequest(final PermissionRequest request) {
                 runOnUiThread(() -> {
-                    if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                    if (hasMic()) {
                         request.grant(new String[]{PermissionRequest.RESOURCE_AUDIO_CAPTURE});
                     } else {
+                        // Die Seite fragt beim Start sofort nach dem Mikrofon: Anfrage merken,
+                        // den Systemdialog nicht ein zweites Mal öffnen, wenn er schon offen ist.
                         pending = request;
-                        requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, REQ_AUDIO);
+                        if (!asking) {
+                            asking = true;
+                            requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, REQ_AUDIO);
+                        }
                     }
                 });
             }
@@ -82,8 +93,11 @@ public class MainActivity extends Activity {
     @Override
     public void onRequestPermissionsResult(int code, String[] perms, int[] results) {
         super.onRequestPermissionsResult(code, perms, results);
-        if (code == REQ_AUDIO && pending != null) {
-            if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) {
+        if (code != REQ_AUDIO) return;
+        asking = false;
+        if (pending != null) {
+            // Maßgeblich ist der tatsächliche Berechtigungsstand (leere Ergebnisse = abgebrochene Anfrage)
+            if (hasMic()) {
                 pending.grant(new String[]{PermissionRequest.RESOURCE_AUDIO_CAPTURE});
             } else {
                 pending.deny();

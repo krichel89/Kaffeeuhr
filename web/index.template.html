@@ -10,7 +10,7 @@
   @font-face { font-family:"C059"; font-weight:400; src:url(data:font/woff2;base64,@@C059_ROMAN@@) format("woff2"); }
   @font-face { font-family:"C059"; font-weight:700; src:url(data:font/woff2;base64,@@C059_BOLD@@) format("woff2"); }
   :root { --bg:#0a1a3c; --bg2:#0e2350; --fg:#f4ecd8; --dim:#8fa3c7; --acc:#e9b94f; --run:#ffd36b; --ok:#8be0b0;
-    --card:#122a5c; --on:#173877; --line:#2c4b8f;
+    --card:#122a5c; --on:#173877; --line:#2c4b8f; --paper:#f4ecd8;
     --serif:"C059","Century Schoolbook","New Century Schoolbook",Georgia,serif; }
   * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
   html,body { margin:0; height:100%; background:var(--bg); color:var(--fg);
@@ -20,40 +20,42 @@
   .status { text-align:center; padding:8px 0 0; font-size:17px; letter-spacing:.04em; color:var(--dim); }
   .status b { color:var(--acc); }
 
-  /* Anzeigen */
+  /* Anzeige: eine Uhr, Überschrift = erkanntes Gerät */
   .panels { flex:1; display:flex; flex-direction:column; min-height:0; }
   .panel { flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center; min-height:0;
     border-radius:18px; margin:4px 0; }
   .panel.on { background:var(--on); }
-  .lbl { font-size:18px; color:var(--dim); letter-spacing:.12em; text-transform:uppercase; }
+  .lbl { font-size:26px; font-weight:700; color:var(--dim); letter-spacing:.14em; text-transform:uppercase; padding:6px 0; }
+  .lbl.unk { font-size:19px; font-weight:400; }
   .panel.on .lbl { color:var(--run); }
   .digits { font-variant-numeric:lining-nums tabular-nums; font-feature-settings:"lnum","tnum";
-    font-weight:700; line-height:1.05; white-space:nowrap; font-size:min(28vw, 16vh); }
+    font-weight:700; line-height:1.05; white-space:nowrap; font-size:min(30vw, 22vh); }
   .panel.on .digits { color:var(--run); }
   .soll { font-size:14px; color:var(--dim); font-variant-numeric:tabular-nums; min-height:18px; }
   .dial { display:none; }
   body.analog .dial { display:block; flex:1 1 0; min-height:0; width:100%; }
-  body.analog .digits { font-size:min(10vw, 5vh); margin-top:8px; }
+  body.analog .digits { font-size:min(15vw, 8vh); margin-top:4px; }
   @media (orientation:landscape) {
-    .panels { flex-direction:row; gap:10px; }
-    .digits { font-size:min(14vw, 40vh); }
-    body.analog .digits { font-size:min(5vw, 8vh); }
+    .digits { font-size:min(18vw, 48vh); }
+    body.analog .digits { font-size:min(7vw, 12vh); }
+    .lbl { font-size:22px; padding:2px 0; }
     body.analog .soll { display:none; }
   }
 
-  /* Zifferblatt */
-  .dial .face { fill:none; stroke:var(--line); stroke-width:2; }
-  .dial .tk { stroke:var(--dim); stroke-width:1; }
-  .dial .tk.maj { stroke:var(--fg); stroke-width:2; }
+  /* Zifferblatt: hell, 30 s pro Umlauf */
+  .dial .face { fill:var(--paper); stroke:#cdbf97; stroke-width:2; }
+  .panel.on .dial .face { stroke:var(--acc); stroke-width:5; }
+  .dial .tk { stroke:#0a1a3c; stroke-width:1; opacity:.65; }
+  .dial .tk.med { stroke-width:1.3; opacity:.8; }
+  .dial .tk.maj { stroke-width:2.4; opacity:1; }
   .dial text { font-family:var(--serif); text-anchor:middle; }
-  .dial .num { fill:var(--dim); font-size:14px; }
-  .dial .mtxt { fill:var(--dim); font-size:15px; }
-  .dial .hand { stroke:var(--fg); stroke-width:3; stroke-linecap:round; }
-  .dial .hub { fill:var(--fg); }
-  .panel.on .dial .hand { stroke:var(--run); }
-  .panel.on .dial .hub { fill:var(--run); }
-  .dial .ptr { fill:none; stroke:var(--dim); stroke-width:1.2; }
-  .dial .ptr.act { fill:var(--acc); stroke:var(--acc); }
+  .dial .num { fill:#0a1a3c; font-size:16px; font-weight:700; }
+  .dial .pn { font-size:10px; font-weight:700; }
+  .dial .mtxt { fill:#5a6b8c; font-size:13px; }
+  .dial .hand { stroke:#0a1a3c; stroke-width:3.4; stroke-linecap:round; }
+  .dial .hub { fill:#0a1a3c; }
+  .panel.on .dial .hand { stroke:#1d4ed8; }
+  .panel.on .dial .hub { fill:#1d4ed8; }
 
   /* Pegel und Bedienung */
   .meter { position:relative; height:22px; background:var(--card); border-radius:11px; overflow:hidden; margin:4px 0 4px; flex:none; }
@@ -65,12 +67,9 @@
     background:var(--card); color:var(--fg); }
   button.main { background:var(--acc); color:var(--bg); }
   button.sel { background:var(--acc); color:var(--bg); }
-  button.small { flex:none; padding:10px 18px; font-size:16px; }
   button.gear { flex:0 0 56px; font-size:22px; padding:12px 0; }
   #go { flex:1.4; } #go, #reset { font-size:15px; padding:15px 4px; white-space:nowrap; }
   button:active { filter:brightness(1.3); }
-  .plbl { color:var(--dim); font-size:15px; letter-spacing:.06em; margin-right:2px; }
-  .pre { justify-content:center; margin:2px 0; }
   .hist { font-size:15px; color:var(--dim); text-align:center; min-height:22px; margin:2px 0; font-variant-numeric:tabular-nums; }
   .hist b { color:var(--fg); font-weight:700; }
   .err { color:#ff8a8a; text-align:center; font-size:14px; min-height:18px; }
@@ -88,10 +87,12 @@
   label span { color:var(--fg); float:right; font-variant-numeric:tabular-nums; }
   input[type=range] { width:100%; accent-color:var(--acc); height:34px; }
   .prow { display:flex; align-items:flex-end; gap:8px; margin:6px 0; }
-  .prow b { width:22px; color:var(--acc); font-size:20px; padding-bottom:9px; }
+  .prow b { width:30px; height:30px; line-height:30px; margin-bottom:6px; text-align:center; border-radius:8px;
+    background:var(--paper); font-size:18px; }
   .prow label { flex:1; margin:0; font-size:13px; }
   input[type=number] { width:100%; margin-top:3px; background:var(--card); color:var(--fg); border:1px solid var(--line);
     border-radius:10px; padding:10px; font-size:18px; font-variant-numeric:tabular-nums; }
+  .hint { color:var(--dim); font-size:13px; margin:2px 2px 0; }
   .prof { font-size:14px; color:var(--dim); margin:6px 2px; }
   .prof b { color:var(--ok); font-weight:700; }
   .ver { text-align:center; color:var(--dim); font-size:13px; margin:14px 0 4px; }
@@ -101,8 +102,12 @@
 <body>
   <div class="status" id="status">Aus</div>
   <div class="panels">
-    <div class="panel" id="p-mill"><div class="lbl">Mühle</div><svg class="dial" id="dial-mill" viewBox="0 0 200 200"></svg><div class="digits" id="d-mill">0.0</div><div class="soll" id="t-mill"></div></div>
-    <div class="panel" id="p-mach"><div class="lbl">Maschine</div><svg class="dial" id="dial-mach" viewBox="0 0 200 200"></svg><div class="digits" id="d-mach">0.0</div><div class="soll" id="t-mach"></div></div>
+    <div class="panel" id="panel">
+      <div class="lbl unk" id="lbl">Mühle · Maschine?</div>
+      <svg class="dial" id="dial" viewBox="0 0 200 200"></svg>
+      <div class="digits" id="digits">0.0</div>
+      <div class="soll" id="soll"></div>
+    </div>
   </div>
   <div class="hist" id="hist"></div>
   <div class="err" id="err"></div>
@@ -110,9 +115,6 @@
   <div class="meter"><div class="bar" id="bar"></div><div class="thrMark" id="thrMark"></div></div>
   <div class="db" id="db">– dB</div>
 
-  <div class="row pre"><span class="plbl">Soll</span>
-    <button class="small" data-pre="0">1</button><button class="small" data-pre="1">2</button><button class="small" data-pre="2">3</button>
-  </div>
   <div class="row">
     <button class="main" id="go">Lauschen starten</button>
     <button id="reset">Zurücksetzen</button>
@@ -128,10 +130,11 @@
       <div class="sec">Anzeige</div>
       <div class="row"><button id="v-dig">Digital</button><button id="v-ana">Analog</button></div>
 
-      <div class="sec">Voreinstellungen · Sollzeiten (s)</div>
-      <div class="prow"><b>1</b><label>Mühle<input type="number" inputmode="decimal" step="0.5" min="0" max="599" id="pm0"></label><label>Maschine<input type="number" inputmode="decimal" step="0.5" min="0" max="599" id="pc0"></label></div>
-      <div class="prow"><b>2</b><label>Mühle<input type="number" inputmode="decimal" step="0.5" min="0" max="599" id="pm1"></label><label>Maschine<input type="number" inputmode="decimal" step="0.5" min="0" max="599" id="pc1"></label></div>
-      <div class="prow"><b>3</b><label>Mühle<input type="number" inputmode="decimal" step="0.5" min="0" max="599" id="pm2"></label><label>Maschine<input type="number" inputmode="decimal" step="0.5" min="0" max="599" id="pc2"></label></div>
+      <div class="sec">Zeitvorgaben (Zeiger 1–3)</div>
+      <div class="hint">Sekunden, 0 bis 30. Die Zeiger erscheinen für das gerade erkannte Gerät.</div>
+      <div class="prow"><b style="color:#6b0f1a">1</b><label>Mühle<input type="number" inputmode="decimal" step="0.5" min="0" max="30" id="pm0"></label><label>Maschine<input type="number" inputmode="decimal" step="0.5" min="0" max="30" id="pc0"></label></div>
+      <div class="prow"><b style="color:#962132">2</b><label>Mühle<input type="number" inputmode="decimal" step="0.5" min="0" max="30" id="pm1"></label><label>Maschine<input type="number" inputmode="decimal" step="0.5" min="0" max="30" id="pc1"></label></div>
+      <div class="prow"><b style="color:#c2414f">3</b><label>Mühle<input type="number" inputmode="decimal" step="0.5" min="0" max="30" id="pm2"></label><label>Maschine<input type="number" inputmode="decimal" step="0.5" min="0" max="30" id="pc2"></label></div>
 
       <div class="sec">Anlernen</div>
       <ol>
@@ -161,19 +164,21 @@
   const KEYS = ['mill', 'mach'];
   const NAME = { mill:'Mühle', mach:'Maschine' };
   const SHORT = { mill:'Mü', mach:'Ma' };
+  const PCOL = ['#6b0f1a', '#962132', '#c2414f'];   // Zeiger 1–3: Dunkelrottöne
+  const SCALE = 30;                                  // Sekunden pro Umlauf
   const MIN_DUR = 0.8;      // kürzere Geräusche gelten als Störung
   const START_DELAY = 120;  // ms passender Klang bis Start (Start wird zurückdatiert)
   const TRAIN_MS = 4000, TRAIN_MIN_FRAMES = 40;
   const DB_MIN = -80, NB = 20, ALPHA = 0.25, RUN_TOL = 1.5;
+  const idx = k => k === 'mill' ? 0 : 1;
 
-  // Einstellungen; pre[i] = [Sollzeit Mühle, Sollzeit Maschine] in Sekunden
-  let cfg = { thr:-35, hold:8, tol:8, view:'digital', act:0, pre:[[10, 27], [12, 30], [8, 25]] };
+  // pre[i] = [Zeitvorgabe Mühle, Zeitvorgabe Maschine] in Sekunden (0–30)
+  let cfg = { thr:-35, hold:8, tol:8, view:'analog', pre:[[8, 25], [10, 27], [12, 30]] };
   let prof = { mill:null, mach:null };
   try { const c = JSON.parse(localStorage.getItem('espresso-cfg') || '{}');
     ['thr', 'hold', 'tol'].forEach(k => { if (typeof c[k] === 'number') cfg[k] = c[k]; });
     if (c.view === 'digital' || c.view === 'analog') cfg.view = c.view;
-    if ([0, 1, 2].includes(c.act)) cfg.act = c.act;
-    if (Array.isArray(c.pre) && c.pre.length === 3 && c.pre.every(p => Array.isArray(p) && p.length === 2 && p.every(x => typeof x === 'number' && x >= 0)))
+    if (Array.isArray(c.pre) && c.pre.length === 3 && c.pre.every(p => Array.isArray(p) && p.length === 2 && p.every(x => typeof x === 'number' && x >= 0 && x <= SCALE)))
       cfg.pre = c.pre;
   } catch(e){}
   try { const p = JSON.parse(localStorage.getItem('espresso-prof') || 'null');
@@ -182,7 +187,8 @@
   const saveProf = () => { try { localStorage.setItem('espresso-prof', JSON.stringify(prof)); } catch(e){} };
 
   let ctx=null, analyser=null, stream=null, tbuf=null, fbuf=null, bands=[], raf=0, wake=null;
-  let listening=false, runKey=null, aboveKey=null, aboveSince=null, lastAbove=0, t0=0;
+  let listening=false, starting=false, runKey=null, aboveKey=null, aboveSince=null, lastAbove=0, t0=0;
+  let cur=null, prevCur=null;                      // cur = zuletzt erkanntes Gerät (steht in der Überschrift)
   let lastRes = { mill:0, mach:0 }, history = [];
   let calib=null, training=null, sm=null, prevGate=false;
 
@@ -195,50 +201,51 @@
   const haveProf = () => KEYS.some(k => prof[k]);
   const setDb = t => { $('db').textContent = t; $('db2').textContent = t; };
   const setErr = t => { $('err').textContent = t; $('err2').textContent = t; };
-  const target = k => cfg.pre[cfg.act][k === 'mill' ? 0 : 1];
 
-  // ---------- Zifferblatt (60 s pro Umlauf) ----------
-  function dialSvg(k) {
+  // ---------- Zifferblatt (30 s pro Umlauf, hell) ----------
+  function dialSvg() {
     let s = '<circle class="face" cx="100" cy="100" r="88"/>';
-    for (let i = 0; i < 60; i++) {
-      const maj = i % 5 === 0;
-      s += '<line class="tk' + (maj ? ' maj' : '') + '" x1="100" y1="16" x2="100" y2="' + (maj ? 26 : 21) +
+    for (let i = 0; i < 60; i++) {                       // eine Marke je 0,5 s
+      const cls = i % 10 === 0 ? ' maj' : i % 2 === 0 ? ' med' : '';
+      const len = i % 10 === 0 ? 12 : i % 2 === 0 ? 7 : 4;
+      s += '<line class="tk' + cls + '" x1="100" y1="16" x2="100" y2="' + (16 + len) +
            '" transform="rotate(' + (i * 6) + ' 100 100)"/>';
     }
-    for (let n = 5; n <= 60; n += 5) {
-      const a = n * 6 * Math.PI / 180;
-      s += '<text class="num" x="' + (100 + 62 * Math.sin(a)).toFixed(1) + '" y="' + (100 - 62 * Math.cos(a) + 5).toFixed(1) + '">' + n + '</text>';
+    for (let n = 5; n <= SCALE; n += 5) {                // Zahlen alle 5 s
+      const a = n * (360 / SCALE) * Math.PI / 180;
+      s += '<text class="num" x="' + (100 + 60 * Math.sin(a)).toFixed(1) + '" y="' + (100 - 60 * Math.cos(a) + 5.5).toFixed(1) + '">' + n + '</text>';
     }
-    s += '<g id="tg-' + k + '">';
-    for (let i = 0; i < 3; i++) s += '<polygon class="ptr" points="100,12 94.5,2 105.5,2"/>';
-    s += '</g>';
-    s += '<text class="mtxt" id="m-' + k + '" x="100" y="142"></text>';
-    s += '<g id="h-' + k + '" transform="rotate(0 100 100)"><line class="hand" x1="100" y1="116" x2="100" y2="22"/><circle class="hub" cx="100" cy="100" r="6"/></g>';
+    s += '<g id="tg"></g>';
+    s += '<text class="mtxt" id="m" x="100" y="138"></text>';
+    s += '<g id="h" transform="rotate(0 100 100)"><line class="hand" x1="100" y1="114" x2="100" y2="20"/><circle class="hub" cx="100" cy="100" r="7"/></g>';
     return s;
   }
+  // drei Zeitvorgaben als Zeiger (für das erkannte Gerät)
   function renderTargets() {
-    KEYS.forEach(k => {
-      $('tg-' + k).childNodes.forEach((p, i) => {
-        p.setAttribute('transform', 'rotate(' + ((cfg.pre[i][k === 'mill' ? 0 : 1] % 60) * 6) + ' 100 100)');
-        p.setAttribute('class', 'ptr' + (i === cfg.act ? ' act' : ''));
-      });
-      $('t-' + k).textContent = 'Soll ' + fmt(target(k)) + ' s';
-    });
+    let s = '';
+    if (cur) for (let i = 0; i < 3; i++) {
+      const t = cfg.pre[i][idx(cur)], a = (t % SCALE) * (360 / SCALE), r = a * Math.PI / 180;
+      s += '<line x1="100" y1="100" x2="100" y2="16" stroke="' + PCOL[i] + '" stroke-width="2.4" stroke-linecap="round" transform="rotate(' + a + ' 100 100)"/>';
+      s += '<text class="pn" fill="' + PCOL[i] + '" x="' + (100 + 95 * Math.sin(r)).toFixed(1) + '" y="' + (100 - 95 * Math.cos(r) + 3.5).toFixed(1) + '">' + (i + 1) + '</text>';
+    }
+    $('tg').innerHTML = s;
+    $('soll').textContent = cur ? 'Soll ' + cfg.pre.map(p => fmt(p[idx(cur)])).join(' · ') + ' s' : '';
   }
-  function show(k, s) {
-    $('d-' + k).textContent = fmt(s);
-    $('h-' + k).setAttribute('transform', 'rotate(' + ((s % 60) * 6).toFixed(2) + ' 100 100)');
-    $('m-' + k).textContent = s >= 60 ? Math.floor(s / 60) + ' min' : '';
+  function show(s) {
+    $('digits').textContent = fmt(s);
+    $('h').setAttribute('transform', 'rotate(' + ((s % SCALE) * (360 / SCALE)).toFixed(2) + ' 100 100)');
+    $('m').textContent = s >= SCALE ? '+' + Math.floor(s / SCALE) * SCALE + ' s' : '';
   }
 
   // ---------- Oberfläche ----------
   function ui() {
-    KEYS.forEach(k => $('p-' + k).classList.toggle('on', runKey === k));
+    $('panel').classList.toggle('on', runKey !== null);
+    $('lbl').textContent = cur ? NAME[cur] : 'Mühle · Maschine?';
+    $('lbl').classList.toggle('unk', !cur);
     document.body.classList.toggle('analog', cfg.view === 'analog');
     $('v-dig').classList.toggle('sel', cfg.view === 'digital');
     $('v-ana').classList.toggle('sel', cfg.view === 'analog');
-    document.querySelectorAll('[data-pre]').forEach(b => b.classList.toggle('sel', +b.dataset.pre === cfg.act));
-    $('status').innerHTML = !listening ? 'Aus' :
+    $('status').innerHTML = starting ? '<b>Starte …</b>' : !listening ? 'Aus' :
       training ? '<b>Anlernen: ' + NAME[training.key] + ' …</b>' :
       runKey ? '<b>● ' + NAME[runKey] + ' läuft</b>' :
       haveProf() ? '<b>Wartet auf Mühle / Maschine …</b>' : '<b>Erst anlernen (⚙ Einstellungen)</b>';
@@ -306,7 +313,8 @@
   }
 
   async function start() {
-    setErr('');
+    if (listening || starting) return;
+    starting = true; setErr(''); ui();
     try {
       stream = await navigator.mediaDevices.getUserMedia({ audio:{
         echoCancellation:false, noiseSuppression:false, autoGainControl:false } });
@@ -319,10 +327,13 @@
       fbuf = new Float32Array(analyser.frequencyBinCount);
       makeBands();
     } catch (e) {
+      starting = false;
+      if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
       setErr('Mikrofon nicht verfügbar: ' + (e && e.name || e) +
         (location.protocol === 'file:' ? ' (Seite muss über https geöffnet werden)' : ''));
-      return;
+      ui(); return;
     }
+    starting = false;
     listening = true; runKey = null; aboveSince = null; aboveKey = null; sm = null; prevGate = false;
     try { if (navigator.wakeLock) wake = await navigator.wakeLock.request('screen'); } catch(e){}
     ui(); loop();
@@ -336,7 +347,7 @@
     try { if (wake) wake.release(); } catch(e){}
     wake = null;
     $('bar').style.width = $('bar2').style.width = '0'; setDb('– dB');
-    KEYS.forEach(k => show(k, lastRes[k]));
+    show(cur ? lastRes[cur] : 0);
     $('auto').textContent = 'Schwelle automatisch (Ruhe messen)';
     ui();
   }
@@ -397,7 +408,8 @@
       if (k !== null) {
         if (aboveKey !== k) { aboveKey = k; aboveSince = now; }
         if (now - aboveSince >= START_DELAY) {
-          runKey = k; t0 = aboveSince; lastAbove = now; aboveKey = null; ui();
+          runKey = k; t0 = aboveSince; lastAbove = now; aboveKey = null;
+          prevCur = cur; cur = k; ui();             // Überschrift und Zeiger wechseln zum erkannten Gerät
         }
       } else { aboveKey = null; aboveSince = null; }
     } else {
@@ -407,16 +419,17 @@
         const el = (lastAbove - t0) / 1000;
         runKey = null; aboveKey = null; aboveSince = null;
         if (el >= MIN_DUR) { lastRes[k] = el; history.unshift({ k, t:el }); }
-        show(k, lastRes[k]); ui();
+        else cur = prevCur;                          // Störung: Anzeige zurück
+        show(cur ? lastRes[cur] : 0); ui();
       } else {
-        show(k, (now - t0) / 1000);
+        show((now - t0) / 1000);
       }
     }
     raf = requestAnimationFrame(loop);
   }
 
   function train(k) {
-    if (!listening) { setErr('Erst „Lauschen starten“ (Hauptfenster).'); return; }
+    if (!listening) { setErr('Mikrofon läuft noch nicht – „Lauschen starten“ tippen.'); return; }
     setErr(''); runKey = null;
     training = { key:k, end:performance.now() + TRAIN_MS, sum:new Array(NB).fill(0), n:0 };
     ui();
@@ -424,18 +437,17 @@
 
   // ---------- Bedienung ----------
   $('go').onclick = () => listening ? stop() : start();
-  $('reset').onclick = () => { lastRes = { mill:0, mach:0 }; history = []; runKey = null;
-    aboveKey = null; aboveSince = null; KEYS.forEach(k => show(k, 0)); ui(); };
+  $('reset').onclick = () => { lastRes = { mill:0, mach:0 }; history = []; runKey = null; cur = null;
+    aboveKey = null; aboveSince = null; show(0); ui(); };
   $('gear').onclick = openDlg;
   $('dclose').onclick = closeDlg;
   $('dlg').addEventListener('click', e => { if (e.target === $('dlg')) closeDlg(); });
   $('v-dig').onclick = () => { cfg.view = 'digital'; saveCfg(); ui(); };
   $('v-ana').onclick = () => { cfg.view = 'analog'; saveCfg(); ui(); };
-  document.querySelectorAll('[data-pre]').forEach(b => b.onclick = () => { cfg.act = +b.dataset.pre; saveCfg(); ui(); });
   for (let i = 0; i < 3; i++) [['pm', 0], ['pc', 1]].forEach(([id, j]) => {
     $(id + i).addEventListener('input', e => {
       const v = parseFloat(e.target.value.replace(',', '.'));
-      if (isFinite(v) && v >= 0 && v <= 599) { cfg.pre[i][j] = v; saveCfg(); ui(); }
+      if (isFinite(v) && v >= 0 && v <= SCALE) { cfg.pre[i][j] = v; saveCfg(); ui(); }
     });
   });
   $('thr').oninput = e => { cfg.thr = +e.target.value; saveCfg(); ui(); };
@@ -444,21 +456,24 @@
   $('tr-mill').onclick = () => train('mill');
   $('tr-mach').onclick = () => train('mach');
   $('auto').onclick = () => {
-    if (!listening) { setErr('Erst „Lauschen starten“ (Hauptfenster).'); return; }
+    if (!listening) { setErr('Mikrofon läuft noch nicht – „Lauschen starten“ tippen.'); return; }
     setErr(''); calib = { max:DB_MIN, end:performance.now() + 2000 };
     $('auto').textContent = 'Messe Ruhe … (2 s, alles aus)';
   };
   document.addEventListener('visibilitychange', async () => {
-    if (document.visibilityState === 'visible' && listening) {
-      try { if (navigator.wakeLock) wake = await navigator.wakeLock.request('screen'); } catch(e){}
-      if (ctx && ctx.state === 'suspended') ctx.resume();
-    }
+    if (document.visibilityState !== 'visible' || !listening) return;
+    try { if (navigator.wakeLock) wake = await navigator.wakeLock.request('screen'); } catch(e){}
+    // Mikrofon vom System beendet (z. B. App im Hintergrund)? Dann neu starten.
+    if (stream && stream.getAudioTracks().every(t => t.readyState === 'ended')) { stop(); start(); return; }
+    if (ctx && ctx.state === 'suspended') ctx.resume();
   });
 
+  $('dial').innerHTML = dialSvg();
   try { const v = new URLSearchParams(location.search).get('v'); if (v) $('ver').textContent = 'Version ' + v; } catch(e){}
-  KEYS.forEach(k => { $('dial-' + k).innerHTML = dialSvg(k); show(k, 0); });
+  show(0);
   ui();
   if (!haveProf()) openDlg();
+  start();                                           // Lauschen sofort beim Start der App
 })();
 </script>
 </body>
