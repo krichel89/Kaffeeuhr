@@ -46,7 +46,6 @@
   .dial .face { fill:var(--paper); stroke:#cdbf97; stroke-width:2; }
   .panel.on .dial .face { stroke:var(--acc); stroke-width:5; }
   .dial .tk { stroke:#0a1a3c; stroke-width:.7; opacity:.55; }
-  .dial .tk.half { stroke-width:.9; opacity:.7; }
   .dial .tk.med { stroke-width:1.3; opacity:.8; }
   .dial .tk.maj { stroke-width:2.4; opacity:1; }
   .dial text { font-family:var(--serif); text-anchor:middle; }
@@ -62,12 +61,12 @@
   .curve { display:block; width:100%; height:34px; margin:6px 0 0; border-bottom:1px solid rgba(140,43,51,.3); flex:none; }
   .db { text-align:center; color:var(--dim); font-size:12px; opacity:.65; margin:2px 0 4px; font-variant-numeric:tabular-nums; min-height:16px; }
   .row { display:flex; gap:10px; margin:6px 0; align-items:center; }
-  button { flex:1; border:0; border-radius:14px; padding:15px 8px; font-size:17px; font-weight:700;
+  button { flex:1; min-width:0; border:0; border-radius:14px; padding:15px 8px; font-size:17px; font-weight:700;
     background:var(--card); color:var(--fg); }
   button.main { background:var(--acc); color:var(--bg); }
   button.sel { background:var(--acc); color:var(--bg); }
-  button.gear { flex:0 0 56px; font-size:22px; padding:12px 0; }
-  #go { flex:1.4; } #go, #reset { font-size:15px; padding:15px 4px; white-space:nowrap; }
+  button.gear { flex:0 0 48px; font-size:22px; padding:12px 0; }
+  #go { flex:1.3; } #go, #reset { font-size:14px; padding:15px 2px; white-space:nowrap; }
   button:active { filter:brightness(1.3); }
   .hist { font-size:15px; color:var(--dim); text-align:center; min-height:22px; margin:2px 0; font-variant-numeric:tabular-nums; }
   .hist b { color:var(--fg); font-weight:700; }
@@ -126,8 +125,6 @@
     <div class="db" id="db2">– dB</div>
     <div class="err" id="err2"></div>
     <div class="dscroll">
-      <div class="sec">Anzeige</div>
-      <div class="row"><button id="v-dig">Digital</button><button id="v-ana">Analog</button></div>
 
       <div class="sec">Zeitvorgaben (Zeiger 1–3)</div>
       <div class="hint">Sekunden, 0 bis 30. Die Zeiger erscheinen für das gerade erkannte Gerät.</div>
@@ -181,7 +178,6 @@
   let prof = { mill:null, mach:null };
   try { const c = JSON.parse(localStorage.getItem('espresso-cfg') || '{}');
     ['thr', 'hold', 'tol', 'conf', 'sd'].forEach(k => { if (typeof c[k] === 'number') cfg[k] = c[k]; });
-    if (c.view === 'digital' || c.view === 'analog') cfg.view = c.view;
     if (Array.isArray(c.pre) && c.pre.length === 3 && c.pre.every(p => Array.isArray(p) && p.length === 2 && p.every(x => typeof x === 'number' && x >= 0 && x <= SCALE)))
       cfg.pre = c.pre;
   } catch(e){}
@@ -226,11 +222,11 @@
   // ---------- Zifferblatt (30 s pro Umlauf, hell) ----------
   function dialSvg() {
     let s = '<circle class="face" cx="100" cy="100" r="88"/>';
-    for (let i = 0; i < 120; i++) {                      // eine Marke je 0,25 s
-      const cls = i % 20 === 0 ? ' maj' : i % 4 === 0 ? ' med' : i % 2 === 0 ? ' half' : '';
-      const len = i % 20 === 0 ? 12 : i % 4 === 0 ? 7 : i % 2 === 0 ? 5 : 3;
+    for (let i = 0; i < 150; i++) {                      // eine Marke je 0,2 s
+      const cls = i % 25 === 0 ? ' maj' : i % 5 === 0 ? ' med' : '';
+      const len = i % 25 === 0 ? 12 : i % 5 === 0 ? 7 : 4;
       s += '<line class="tk' + cls + '" x1="100" y1="16" x2="100" y2="' + (16 + len) +
-           '" transform="rotate(' + (i * 3) + ' 100 100)"/>';
+           '" transform="rotate(' + (i * 2.4).toFixed(1) + ' 100 100)"/>';
     }
     for (let n = 5; n <= SCALE; n += 5) {                // Zahlen alle 5 s
       const a = n * (360 / SCALE) * Math.PI / 180;
@@ -264,9 +260,7 @@
     const guess = (runKey === null && cand && cand.shown) ? cand.k : null;     // Klang wird gerade geprüft (nur Status, keine Überschrift)
     $('lbl').textContent = cur ? NAME[cur] : '';
     $('lbl').classList.toggle('unk', !cur);
-    document.body.classList.toggle('analog', cfg.view === 'analog');
-    $('v-dig').classList.toggle('sel', cfg.view === 'digital');
-    $('v-ana').classList.toggle('sel', cfg.view === 'analog');
+    document.body.classList.add('analog');
     $('status').innerHTML = starting ? '<b>Starte …</b>' : !listening ? 'Aus' :
       training ? '<b>Anlernen: ' + NAME[training.key] + ' …</b>' :
       runKey ? '<b>● ' + NAME[runKey] + ' läuft</b>' :
@@ -482,8 +476,6 @@
   $('gear').onclick = openDlg;
   $('dclose').onclick = closeDlg;
   $('dlg').addEventListener('click', e => { if (e.target === $('dlg')) closeDlg(); });
-  $('v-dig').onclick = () => { cfg.view = 'digital'; saveCfg(); ui(); };
-  $('v-ana').onclick = () => { cfg.view = 'analog'; saveCfg(); ui(); };
   for (let i = 0; i < 3; i++) [['pm', 0], ['pc', 1]].forEach(([id, j]) => {
     $(id + i).addEventListener('input', e => {
       const v = parseFloat(e.target.value.replace(',', '.'));
