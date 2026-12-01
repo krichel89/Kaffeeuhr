@@ -58,10 +58,8 @@
   .panel.on .dial .hub { fill:#1d4ed8; }
 
   /* Pegel und Bedienung */
-  .meter { position:relative; height:22px; background:var(--card); border-radius:11px; overflow:hidden; margin:4px 0 4px; flex:none; }
-  .bar { position:absolute; inset:0 auto 0 0; width:0; background:linear-gradient(90deg,#3b82f6,var(--run)); }
-  .thrMark { position:absolute; top:0; bottom:0; width:3px; background:var(--fg); }
-  .db { text-align:center; color:var(--dim); font-size:13px; margin-bottom:4px; font-variant-numeric:tabular-nums; min-height:18px; }
+  .curve { display:block; width:100%; height:34px; margin:6px 0 0; border-bottom:1px solid rgba(229,72,77,.22); flex:none; }
+  .db { text-align:center; color:var(--dim); font-size:12px; opacity:.65; margin:2px 0 4px; font-variant-numeric:tabular-nums; min-height:16px; }
   .row { display:flex; gap:10px; margin:6px 0; align-items:center; }
   button { flex:1; border:0; border-radius:14px; padding:15px 8px; font-size:17px; font-weight:700;
     background:var(--card); color:var(--fg); }
@@ -112,7 +110,7 @@
   <div class="hist" id="hist"></div>
   <div class="err" id="err"></div>
 
-  <div class="meter"><div class="bar" id="bar"></div><div class="thrMark" id="thrMark"></div></div>
+  <canvas class="curve" id="curve"></canvas>
   <div class="db" id="db">– dB</div>
 
   <div class="row">
@@ -123,7 +121,7 @@
 
   <div class="dlg" id="dlg"><div class="card">
     <div class="dhead"><span>Einstellungen</span><button id="dclose">Schließen</button></div>
-    <div class="meter"><div class="bar" id="bar2"></div><div class="thrMark" id="thrMark2"></div></div>
+    <canvas class="curve" id="curve2"></canvas>
     <div class="db" id="db2">– dB</div>
     <div class="err" id="err2"></div>
     <div class="dscroll">
@@ -152,6 +150,10 @@
       <input type="range" id="hold" min="3" max="40" step="1">
       <label>Toleranz Klangvergleich (kleiner = strenger) <span id="tolVal"></span></label>
       <input type="range" id="tol" min="2" max="20" step="0.5">
+      <label>Prüfzeit vor dem Start (länger = sicherer) <span id="confVal"></span></label>
+      <input type="range" id="conf" min="5" max="40" step="1">
+      <label>Gleichmäßigkeit (max. Pegelschwankung) <span id="sdVal"></span></label>
+      <input type="range" id="sdmax" min="2" max="12" step="0.5">
       <div class="row"><button id="auto">Schwelle automatisch (Ruhe messen)</button></div>
       <div class="ver" id="ver"></div>
     </div>
@@ -170,13 +172,14 @@
   const START_DELAY = 120;  // ms passender Klang bis Start (Start wird zurückdatiert)
   const TRAIN_MS = 4000, TRAIN_MIN_FRAMES = 40;
   const DB_MIN = -80, NB = 20, ALPHA = 0.25, RUN_TOL = 1.5;
+  const GAP_MAX = 150;      // ms: so lange darf der passende Klang kurz aussetzen, ohne dass die Prüfung neu beginnt
   const idx = k => k === 'mill' ? 0 : 1;
 
   // pre[i] = [Zeitvorgabe Mühle, Zeitvorgabe Maschine] in Sekunden (0–30)
-  let cfg = { thr:-35, hold:8, tol:8, view:'analog', pre:[[8, 25], [10, 27], [12, 30]] };
+  let cfg = { thr:-35, hold:8, tol:8, conf:15, sd:5, view:'analog', pre:[[8, 25], [10, 27], [12, 30]] };
   let prof = { mill:null, mach:null };
   try { const c = JSON.parse(localStorage.getItem('espresso-cfg') || '{}');
-    ['thr', 'hold', 'tol'].forEach(k => { if (typeof c[k] === 'number') cfg[k] = c[k]; });
+    ['thr', 'hold', 'tol', 'conf', 'sd'].forEach(k => { if (typeof c[k] === 'number') cfg[k] = c[k]; });
     if (c.view === 'digital' || c.view === 'analog') cfg.view = c.view;
     if (Array.isArray(c.pre) && c.pre.length === 3 && c.pre.every(p => Array.isArray(p) && p.length === 2 && p.every(x => typeof x === 'number' && x >= 0 && x <= SCALE)))
       cfg.pre = c.pre;
@@ -191,15 +194,32 @@
   let cur=null, prevCur=null;                      // cur = zuletzt erkanntes Gerät (steht in der Überschrift)
   let lastRes = { mill:0, mach:0 }, history = [];
   let calib=null, training=null, sm=null, prevGate=false;
+  let cand=null;                                   // Prüfphase: {k, start, last, n, miss, sum, sum2, shown}
 
   const fmt = s => {
     const t = Math.floor(s*10 + 1e-6);
     const m = Math.floor(t/600), r = (t%600)/10;
     return m ? m + ':' + (r<10?'0':'') + r.toFixed(1) : r.toFixed(1);
   };
-  const pct = db => Math.max(0, Math.min(100, (db - DB_MIN) / -DB_MIN * 100));
   const haveProf = () => KEYS.some(k => prof[k]);
-  const setDb = t => { $('db').textContent = t; $('db2').textContent = t; };
+  const setDb = (t, d) => { $('db').textContent = t; $('db2').textContent = d === undefined ? t : d; };
+  function setCand(c) { const was = cand && cand.shown; cand = c; if (was) ui(); }
+
+  // ---------- Pegelkurve (rot auf Dunkelblau, letzte ~8 s) ----------
+  const HN = 240, lvlHist = new Float32Array(HN).fill(DB_MIN); let hLast = 0;
+  function pushLevel(db, now) { if (now - hLast >= 33) { lvlHist.copyWithin(0, 1); lvlHist[HN - 1] = db; hLast = now; } }
+  function drawCurve(cv) {
+    if (!cv.clientWidth) return;
+    const dpr = window.devicePixelRatio || 1, w = cv.clientWidth, h = cv.clientHeight;
+    if (cv.width !== Math.round(w * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
+    const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, h);
+    const Y = db => h - 2 - (Math.max(-70, Math.min(-10, db)) + 70) / 60 * (h - 4);
+    g.strokeStyle = 'rgba(229,72,77,.3)'; g.lineWidth = 1; g.setLineDash([3, 4]);
+    g.beginPath(); g.moveTo(0, Y(cfg.thr)); g.lineTo(w, Y(cfg.thr)); g.stroke(); g.setLineDash([]);   // Schwelle, ganz dezent
+    g.strokeStyle = '#e5484d'; g.lineWidth = 1.6; g.lineJoin = 'round'; g.beginPath();
+    for (let i = 0; i < HN; i++) { const x = i / (HN - 1) * w, y = Y(lvlHist[i]); if (i) g.lineTo(x, y); else g.moveTo(x, y); }
+    g.stroke();
+  }
   const setErr = t => { $('err').textContent = t; $('err2').textContent = t; };
 
   // ---------- Zifferblatt (30 s pro Umlauf, hell) ----------
@@ -240,21 +260,26 @@
   // ---------- Oberfläche ----------
   function ui() {
     $('panel').classList.toggle('on', runKey !== null);
-    $('lbl').textContent = cur ? NAME[cur] : 'Mühle · Maschine?';
-    $('lbl').classList.toggle('unk', !cur);
+    const guess = (runKey === null && cand && cand.shown) ? cand.k : null;     // Klang wird gerade geprüft
+    $('lbl').textContent = guess ? NAME[guess] + '?' : cur ? NAME[cur] : 'Mühle · Maschine?';
+    $('lbl').classList.toggle('unk', !cur || !!guess);
     document.body.classList.toggle('analog', cfg.view === 'analog');
     $('v-dig').classList.toggle('sel', cfg.view === 'digital');
     $('v-ana').classList.toggle('sel', cfg.view === 'analog');
     $('status').innerHTML = starting ? '<b>Starte …</b>' : !listening ? 'Aus' :
       training ? '<b>Anlernen: ' + NAME[training.key] + ' …</b>' :
       runKey ? '<b>● ' + NAME[runKey] + ' läuft</b>' :
+      guess ? '<b>Prüfe Klang …</b>' :
       haveProf() ? '<b>Wartet auf Mühle / Maschine …</b>' : '<b>Erst anlernen (⚙ Einstellungen)</b>';
     $('go').textContent = listening ? 'Lauschen beenden' : 'Lauschen starten';
     $('thrVal').textContent = cfg.thr + ' dB';
     $('holdVal').textContent = (cfg.hold/10).toFixed(1) + ' s';
     $('tolVal').textContent = cfg.tol.toFixed(1) + ' dB';
     $('thr').value = cfg.thr; $('hold').value = cfg.hold; $('tol').value = cfg.tol;
-    $('thrMark').style.left = $('thrMark2').style.left = pct(cfg.thr) + '%';
+    $('conf').value = cfg.conf; $('sdmax').value = cfg.sd;
+    $('confVal').textContent = (cfg.conf / 10).toFixed(1) + ' s';
+    $('sdVal').textContent = cfg.sd.toFixed(1) + ' dB';
+    drawCurve($('curve')); drawCurve($('curve2'));
     $('prof').innerHTML = KEYS.map(k => NAME[k] + ': ' + (prof[k] ? '<b>angelernt ✓</b>' : 'nicht angelernt')).join(' · ');
     $('hist').innerHTML = history.slice(0, 6).map((h, i) =>
       (i ? '' : '<b>') + SHORT[h.k] + ' ' + fmt(h.t) + (i ? '' : '</b>')).join(' · ');
@@ -345,8 +370,8 @@
     if (ctx) ctx.close();
     ctx = analyser = stream = null;
     try { if (wake) wake.release(); } catch(e){}
-    wake = null;
-    $('bar').style.width = $('bar2').style.width = '0'; setDb('– dB');
+    wake = null; cand = null;
+    lvlHist.fill(DB_MIN); setDb('– dB');
     show(cur ? lastRes[cur] : 0);
     $('auto').textContent = 'Schwelle automatisch (Ruhe messen)';
     ui();
@@ -356,7 +381,7 @@
     if (!listening) return;
     const now = performance.now();
     const db = level();
-    $('bar').style.width = $('bar2').style.width = pct(db) + '%';
+    pushLevel(db, now); drawCurve($('curve')); if ($('dlg').classList.contains('open')) drawCurve($('curve2'));
     const gate = db > cfg.thr;
     let f = null;
     if (gate) {
@@ -400,18 +425,32 @@
     if (gate) KEYS.forEach(k => { if (prof[k]) {
       ds[k] = dist(sm, prof[k]);
       if (best === null || ds[k] < ds[best]) best = k; } });
-    setDb(!gate ? Math.round(db) + ' dB' :
+    setDb(Math.round(db) + ' dB', !gate ? Math.round(db) + ' dB' :
       Math.round(db) + ' dB · Abstand ' + KEYS.filter(k => prof[k]).map(k => NAME[k] + ' ' + ds[k].toFixed(1)).join(' · '));
 
     if (runKey === null) {
-      const k = (gate && best !== null && ds[best] <= cfg.tol) ? best : null;
-      if (k !== null) {
-        if (aboveKey !== k) { aboveKey = k; aboveSince = now; }
-        if (now - aboveSince >= START_DELAY) {
-          runKey = k; t0 = aboveSince; lastAbove = now; aboveKey = null;
-          prevCur = cur; cur = k; ui();             // Überschrift und Zeiger wechseln zum erkannten Gerät
+      // Prüfphase: erst wenn der Klang lange genug passt UND gleichmäßig ist, gilt es als Mühle/Maschine.
+      // Unregelmäßiges (Stimmen, Klappern) fällt durch. Der Start wird dann auf den Beginn zurückdatiert.
+      const m = (gate && best !== null && ds[best] <= cfg.tol) ? best : null;
+      if (cand && m !== cand.k) {                         // Aussetzer oder anderes Gerät
+        cand.n++; cand.miss++;
+        if (m !== null || now - cand.last > GAP_MAX) setCand(null);
+      } else if (cand) { cand.n++; cand.last = now; cand.sum += db; cand.sum2 += db * db; }
+      if (!cand && m !== null) setCand({ k:m, start:now, last:now, n:1, miss:0, sum:db, sum2:db * db, shown:false });
+      if (cand) {
+        const dur = now - cand.start, nm = cand.n - cand.miss;
+        if (dur >= 400 && cand.miss / cand.n > 0.2) setCand(null);          // zu lückenhaft
+        else {
+          if (!cand.shown && dur >= 400) { cand.shown = true; ui(); }
+          if (dur >= cfg.conf * 100) {
+            const mean = cand.sum / nm, sd = Math.sqrt(Math.max(0, cand.sum2 / nm - mean * mean));
+            if (sd <= cfg.sd) {                                              // sicher: läuft wirklich
+              runKey = cand.k; t0 = cand.start; lastAbove = now; prevCur = cur; cur = cand.k;
+              setCand(null); ui();
+            } else setCand(null);                                            // zu unruhig
+          }
         }
-      } else { aboveKey = null; aboveSince = null; }
+      }
     } else {
       const k = runKey;
       if (gate && prof[k] && ds[k] <= cfg.tol * RUN_TOL) lastAbove = now;
@@ -430,7 +469,7 @@
 
   function train(k) {
     if (!listening) { setErr('Mikrofon läuft noch nicht – „Lauschen starten“ tippen.'); return; }
-    setErr(''); runKey = null;
+    setErr(''); runKey = null; cand = null;
     training = { key:k, end:performance.now() + TRAIN_MS, sum:new Array(NB).fill(0), n:0 };
     ui();
   }
@@ -453,6 +492,8 @@
   $('thr').oninput = e => { cfg.thr = +e.target.value; saveCfg(); ui(); };
   $('hold').oninput = e => { cfg.hold = +e.target.value; saveCfg(); ui(); };
   $('tol').oninput = e => { cfg.tol = +e.target.value; saveCfg(); ui(); };
+  $('conf').oninput = e => { cfg.conf = +e.target.value; saveCfg(); ui(); };
+  $('sdmax').oninput = e => { cfg.sd = +e.target.value; saveCfg(); ui(); };
   $('tr-mill').onclick = () => train('mill');
   $('tr-mach').onclick = () => train('mach');
   $('auto').onclick = () => {
