@@ -28,6 +28,11 @@ public class MainActivity extends Activity {
         // Bildschirm bleibt an, solange die App offen ist
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
 
+        // Mikrofon-Berechtigung gleich beim Start abfragen
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, REQ_AUDIO);
+        }
+
         web = new WebView(this);
         web.setBackgroundColor(Color.BLACK);
         setContentView(web);
