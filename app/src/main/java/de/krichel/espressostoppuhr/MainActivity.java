@@ -34,7 +34,10 @@ public class MainActivity extends Activity {
         }
 
         web = new WebView(this);
-        web.setBackgroundColor(Color.BLACK);
+        final int navy = Color.parseColor("#0A1A3C");
+        web.setBackgroundColor(navy);
+        getWindow().setStatusBarColor(navy);
+        getWindow().setNavigationBarColor(navy);
         setContentView(web);
 
         WebSettings s = web.getSettings();
