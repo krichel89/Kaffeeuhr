@@ -1,0 +1,316 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<meta name="mobile-web-app-capable" content="yes">
+<title>Espresso-Stoppuhr</title>
+<style>
+  :root { --bg:#000; --fg:#f5f5f5; --dim:#8a8a8a; --acc:#ffb020; --ok:#38d46a; --card:#161616; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html,body { margin:0; height:100%; background:var(--bg); color:var(--fg);
+    font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; overscroll-behavior:none; }
+  body { display:flex; flex-direction:column; padding:env(safe-area-inset-top) 14px env(safe-area-inset-bottom); }
+  .status { text-align:center; padding:8px 0 0; font-size:17px; letter-spacing:.04em; color:var(--dim); }
+  .status b { color:var(--acc); }
+  .panels { flex:1; display:flex; flex-direction:column; min-height:0; }
+  .panel { flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center; min-height:0;
+    border-radius:18px; margin:4px 0; }
+  .panel.on { background:#0c2214; }
+  .lbl { font-size:18px; color:var(--dim); letter-spacing:.08em; text-transform:uppercase; }
+  .panel.on .lbl { color:var(--ok); }
+  .digits { font-variant-numeric:tabular-nums; font-feature-settings:"tnum";
+    font-weight:700; line-height:1.05; white-space:nowrap;
+    font-size:min(24vw, 15vh); font-family:ui-monospace,"Roboto Mono",Menlo,monospace; }
+  .panel.on .digits { color:var(--ok); }
+  @media (orientation:landscape) {
+    .panels { flex-direction:row; gap:10px; }
+    .digits { font-size:min(12vw, 38vh); }
+  }
+  .meter { position:relative; height:22px; background:var(--card); border-radius:11px; overflow:hidden; margin:4px 0 4px; }
+  #bar { position:absolute; inset:0 auto 0 0; width:0; background:linear-gradient(90deg,#2b6cff,#38d46a); }
+  #thrMark { position:absolute; top:0; bottom:0; width:3px; background:var(--acc); }
+  .db { text-align:center; color:var(--dim); font-size:13px; margin-bottom:6px; font-variant-numeric:tabular-nums; min-height:18px; }
+  .row { display:flex; gap:10px; margin:6px 0; }
+  button { flex:1; border:0; border-radius:14px; padding:15px 8px; font-size:17px; font-weight:600;
+    background:var(--card); color:var(--fg); }
+  button.main { background:var(--acc); color:#000; }
+  button:active { filter:brightness(1.3); }
+  label { display:block; font-size:14px; color:var(--dim); margin:8px 2px 0; }
+  label span { color:var(--fg); float:right; font-variant-numeric:tabular-nums; }
+  input[type=range] { width:100%; accent-color:var(--acc); height:34px; }
+  .hist { font-size:15px; color:var(--dim); text-align:center; min-height:22px; margin:2px 0; font-variant-numeric:tabular-nums; }
+  .hist b { color:var(--fg); font-weight:600; }
+  details { margin:0 0 4px; }
+  summary { color:var(--dim); font-size:15px; padding:8px 2px; cursor:pointer; }
+  .err { color:#ff6b6b; text-align:center; font-size:14px; min-height:18px; }
+  .prof { font-size:14px; color:var(--dim); margin:6px 2px; }
+  .prof b { color:var(--ok); font-weight:600; }
+  ol { color:var(--dim); font-size:14px; padding-left:20px; margin:6px 0; }
+</style>
+</head>
+<body>
+  <div class="status" id="status">Aus</div>
+  <div class="panels">
+    <div class="panel" id="p-mill"><div class="lbl">Mühle</div><div class="digits" id="d-mill">0.0</div></div>
+    <div class="panel" id="p-mach"><div class="lbl">Maschine</div><div class="digits" id="d-mach">0.0</div></div>
+  </div>
+  <div class="hist" id="hist"></div>
+  <div class="err" id="err"></div>
+
+  <div class="meter"><div id="bar"></div><div id="thrMark"></div></div>
+  <div class="db" id="db">– dB</div>
+
+  <details id="settings">
+    <summary>Einstellungen &amp; Anlernen</summary>
+    <ol>
+      <li>„Schwelle automatisch“: Alles aus, 2 s Ruhe messen.</li>
+      <li>„Mühle anlernen“ tippen, Mühle 4 s laufen lassen.</li>
+      <li>„Maschine anlernen“ tippen, Pumpe/Bezug 4 s laufen lassen.</li>
+    </ol>
+    <div class="prof" id="prof"></div>
+    <div class="row"><button id="tr-mill">Mühle anlernen</button><button id="tr-mach">Maschine anlernen</button></div>
+    <label>Schwelle (Lautstärke) <span id="thrVal"></span></label>
+    <input type="range" id="thr" min="-70" max="-5" step="1">
+    <label>Nachlaufzeit (Pause, ab der Schluss ist) <span id="holdVal"></span></label>
+    <input type="range" id="hold" min="3" max="40" step="1">
+    <label>Toleranz Klangvergleich (kleiner = strenger) <span id="tolVal"></span></label>
+    <input type="range" id="tol" min="2" max="20" step="0.5">
+    <div class="row"><button id="auto">Schwelle automatisch (Ruhe messen)</button></div>
+  </details>
+
+  <div class="row">
+    <button class="main" id="go">Lauschen starten</button>
+    <button id="reset">Zurücksetzen</button>
+  </div>
+
+<script>
+(() => {
+  'use strict';
+  const $ = id => document.getElementById(id);
+  const KEYS = ['mill', 'mach'];
+  const NAME = { mill:'Mühle', mach:'Maschine' };
+  const SHORT = { mill:'Mü', mach:'Ma' };
+  const MIN_DUR = 0.8;      // kürzere Geräusche gelten als Störung
+  const START_DELAY = 120;  // ms passender Klang bis Start (Start wird zurückdatiert)
+  const TRAIN_MS = 4000, TRAIN_MIN_FRAMES = 40;
+  const DB_MIN = -80, NB = 20, ALPHA = 0.25, RUN_TOL = 1.5;
+
+  let cfg = { thr:-35, hold:8, tol:8 };
+  let prof = { mill:null, mach:null };
+  try { Object.assign(cfg, JSON.parse(localStorage.getItem('espresso-cfg') || '{}')); } catch(e){}
+  try { const p = JSON.parse(localStorage.getItem('espresso-prof') || 'null');
+        if (p) KEYS.forEach(k => { if (Array.isArray(p[k]) && p[k].length === NB) prof[k] = p[k]; }); } catch(e){}
+  const saveCfg = () => { try { localStorage.setItem('espresso-cfg', JSON.stringify(cfg)); } catch(e){} };
+  const saveProf = () => { try { localStorage.setItem('espresso-prof', JSON.stringify(prof)); } catch(e){} };
+
+  let ctx=null, analyser=null, stream=null, tbuf=null, fbuf=null, bands=[], raf=0, wake=null;
+  let listening=false, runKey=null, aboveKey=null, aboveSince=null, lastAbove=0, t0=0;
+  let lastRes = { mill:0, mach:0 }, history = [];
+  let calib=null, training=null, sm=null, prevGate=false;
+
+  const fmt = s => {
+    const t = Math.floor(s*10 + 1e-6);
+    const m = Math.floor(t/600), r = (t%600)/10;
+    return m ? m + ':' + (r<10?'0':'') + r.toFixed(1) : r.toFixed(1);
+  };
+  const show = (k, s) => { $('d-' + k).textContent = fmt(s); };
+  const pct = db => Math.max(0, Math.min(100, (db - DB_MIN) / -DB_MIN * 100));
+  const haveProf = () => KEYS.some(k => prof[k]);
+
+  function ui() {
+    KEYS.forEach(k => $('p-' + k).classList.toggle('on', runKey === k));
+    $('status').innerHTML = !listening ? 'Aus' :
+      training ? '<b>Anlernen: ' + NAME[training.key] + ' …</b>' :
+      runKey ? '<b>● ' + NAME[runKey] + ' läuft</b>' :
+      haveProf() ? '<b>Wartet auf Mühle / Maschine …</b>' : '<b>Erst anlernen (Einstellungen)</b>';
+    $('go').textContent = listening ? 'Lauschen beenden' : 'Lauschen starten';
+    $('thrVal').textContent = cfg.thr + ' dB';
+    $('holdVal').textContent = (cfg.hold/10).toFixed(1) + ' s';
+    $('tolVal').textContent = cfg.tol.toFixed(1) + ' dB';
+    $('thr').value = cfg.thr; $('hold').value = cfg.hold; $('tol').value = cfg.tol;
+    $('thrMark').style.left = pct(cfg.thr) + '%';
+    $('prof').innerHTML = KEYS.map(k => NAME[k] + ': ' + (prof[k] ? '<b>angelernt ✓</b>' : 'nicht angelernt')).join(' · ');
+    $('hist').innerHTML = history.slice(0, 6).map((h, i) =>
+      (i ? '' : '<b>') + SHORT[h.k] + ' ' + fmt(h.t) + (i ? '' : '</b>')).join(' · ');
+  }
+
+  function makeBands() {
+    const nyq = ctx.sampleRate / 2, hz = nyq / analyser.frequencyBinCount;
+    const lo = 60, hi = Math.min(10000, nyq * 0.95);
+    bands = [];
+    for (let i = 0; i < NB; i++) {
+      const a = lo * Math.pow(hi/lo, i/NB), b = lo * Math.pow(hi/lo, (i+1)/NB);
+      const ia = Math.max(1, Math.floor(a/hz)), ib = Math.max(ia + 1, Math.ceil(b/hz));
+      bands.push([ia, ib]);
+    }
+  }
+
+  // Klangform: Bandpegel in dB, Mittelwert abgezogen (unabhängig von der Lautstärke)
+  function features() {
+    analyser.getFloatFrequencyData(fbuf);
+    const v = new Array(NB); let m = 0;
+    for (let i = 0; i < NB; i++) {
+      const [ia, ib] = bands[i]; let p = 0;
+      for (let k = ia; k < ib; k++) p += Math.pow(10, Math.max(-140, fbuf[k]) / 10);
+      v[i] = 10 * Math.log10(p / (ib - ia) + 1e-14); m += v[i];
+    }
+    m /= NB;
+    for (let i = 0; i < NB; i++) v[i] -= m;
+    return v;
+  }
+  const dist = (a, b) => { let s = 0; for (let i = 0; i < NB; i++) { const d = a[i] - b[i]; s += d*d; } return Math.sqrt(s / NB); };
+
+  function level() {
+    analyser.getFloatTimeDomainData(tbuf);
+    let s = 0;
+    for (let i = 0; i < tbuf.length; i++) s += tbuf[i]*tbuf[i];
+    const rms = Math.sqrt(s / tbuf.length);
+    return rms > 0 ? Math.max(DB_MIN, 20*Math.log10(rms)) : DB_MIN;
+  }
+
+  async function start() {
+    $('err').textContent = '';
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio:{
+        echoCancellation:false, noiseSuppression:false, autoGainControl:false } });
+      ctx = new (window.AudioContext || window.webkitAudioContext)();
+      if (ctx.state === 'suspended') await ctx.resume();
+      const src = ctx.createMediaStreamSource(stream);
+      analyser = ctx.createAnalyser(); analyser.fftSize = 2048; analyser.smoothingTimeConstant = 0.3;
+      src.connect(analyser);
+      tbuf = new Float32Array(analyser.fftSize);
+      fbuf = new Float32Array(analyser.frequencyBinCount);
+      makeBands();
+    } catch (e) {
+      $('err').textContent = 'Mikrofon nicht verfügbar: ' + (e && e.name || e) +
+        (location.protocol === 'file:' ? ' (Seite muss über https geöffnet werden)' : '');
+      return;
+    }
+    listening = true; runKey = null; aboveSince = null; aboveKey = null; sm = null; prevGate = false;
+    try { if (navigator.wakeLock) wake = await navigator.wakeLock.request('screen'); } catch(e){}
+    ui(); loop();
+  }
+
+  function stop() {
+    listening = false; runKey = null; training = null; calib = null; cancelAnimationFrame(raf);
+    if (stream) stream.getTracks().forEach(t => t.stop());
+    if (ctx) ctx.close();
+    ctx = analyser = stream = null;
+    try { if (wake) wake.release(); } catch(e){}
+    wake = null;
+    $('bar').style.width = '0'; $('db').textContent = '– dB';
+    KEYS.forEach(k => show(k, lastRes[k]));
+    $('auto').textContent = 'Schwelle automatisch (Ruhe messen)';
+    ui();
+  }
+
+  function loop() {
+    if (!listening) return;
+    const now = performance.now();
+    const db = level();
+    $('bar').style.width = pct(db) + '%';
+    const gate = db > cfg.thr;
+    let f = null;
+    if (gate) {
+      f = features();
+      if (!prevGate || !sm) sm = f.slice();
+      else for (let i = 0; i < NB; i++) sm[i] += ALPHA * (f[i] - sm[i]);
+    }
+    prevGate = gate;
+
+    // Ruhepegel messen
+    if (calib) {
+      calib.max = Math.max(calib.max, db);
+      $('db').textContent = Math.round(db) + ' dB';
+      if (now >= calib.end) {
+        cfg.thr = Math.min(-5, Math.round(calib.max + 10)); saveCfg(); calib = null;
+        $('auto').textContent = 'Schwelle automatisch (Ruhe messen)'; ui();
+      }
+      raf = requestAnimationFrame(loop); return;
+    }
+
+    // Anlernen
+    if (training) {
+      const left = Math.max(0, training.end - now);
+      if (gate) { for (let i = 0; i < NB; i++) training.sum[i] += f[i]; training.n++; }
+      $('db').textContent = NAME[training.key] + ' anlernen … ' + Math.ceil(left/1000) + ' s (' +
+        Math.round(db) + ' dB' + (gate ? '' : ', zu leise') + ')';
+      if (now >= training.end) {
+        const t = training; training = null;
+        if (t.n >= TRAIN_MIN_FRAMES) {
+          prof[t.key] = t.sum.map(x => x / t.n); saveProf(); $('err').textContent = '';
+        } else {
+          $('err').textContent = 'Zu leise / zu kurz – Schwelle senken oder näher ans Gerät.';
+        }
+        ui();
+      }
+      raf = requestAnimationFrame(loop); return;
+    }
+
+    // Klang zuordnen
+    let ds = {}, best = null;
+    if (gate) KEYS.forEach(k => { if (prof[k]) {
+      ds[k] = dist(sm, prof[k]);
+      if (best === null || ds[k] < ds[best]) best = k; } });
+    $('db').textContent = !gate ? Math.round(db) + ' dB' :
+      Math.round(db) + ' dB · Abstand ' + KEYS.filter(k => prof[k]).map(k => NAME[k] + ' ' + ds[k].toFixed(1)).join(' · ');
+
+    if (runKey === null) {
+      const k = (gate && best !== null && ds[best] <= cfg.tol) ? best : null;
+      if (k !== null) {
+        if (aboveKey !== k) { aboveKey = k; aboveSince = now; }
+        if (now - aboveSince >= START_DELAY) {
+          runKey = k; t0 = aboveSince; lastAbove = now; aboveKey = null; ui();
+        }
+      } else { aboveKey = null; aboveSince = null; }
+    } else {
+      const k = runKey;
+      if (gate && prof[k] && ds[k] <= cfg.tol * RUN_TOL) lastAbove = now;
+      if (now - lastAbove >= cfg.hold * 100) {      // Geräusch vorbei
+        const el = (lastAbove - t0) / 1000;
+        runKey = null; aboveKey = null; aboveSince = null;
+        if (el >= MIN_DUR) { lastRes[k] = el; history.unshift({ k, t:el }); }
+        show(k, lastRes[k]); ui();
+      } else {
+        show(k, (now - t0) / 1000);
+      }
+    }
+    raf = requestAnimationFrame(loop);
+  }
+
+  function train(k) {
+    if (!listening) { $('err').textContent = 'Erst „Lauschen starten“.'; return; }
+    $('err').textContent = ''; runKey = null;
+    training = { key:k, end:performance.now() + TRAIN_MS, sum:new Array(NB).fill(0), n:0 };
+    $('settings').open = true; ui();
+  }
+
+  $('go').onclick = () => listening ? stop() : start();
+  $('reset').onclick = () => { lastRes = { mill:0, mach:0 }; history = []; runKey = null;
+    aboveKey = null; aboveSince = null; KEYS.forEach(k => show(k, 0)); ui(); };
+  $('thr').oninput = e => { cfg.thr = +e.target.value; saveCfg(); ui(); };
+  $('hold').oninput = e => { cfg.hold = +e.target.value; saveCfg(); ui(); };
+  $('tol').oninput = e => { cfg.tol = +e.target.value; saveCfg(); ui(); };
+  $('tr-mill').onclick = () => train('mill');
+  $('tr-mach').onclick = () => train('mach');
+  $('auto').onclick = () => {
+    if (!listening) { $('err').textContent = 'Erst „Lauschen starten“.'; return; }
+    $('err').textContent = ''; calib = { max:DB_MIN, end:performance.now() + 2000 };
+    $('auto').textContent = 'Messe Ruhe … (2 s, alles aus)';
+  };
+  document.addEventListener('visibilitychange', async () => {
+    if (document.visibilityState === 'visible' && listening) {
+      try { if (navigator.wakeLock) wake = await navigator.wakeLock.request('screen'); } catch(e){}
+      if (ctx && ctx.state === 'suspended') ctx.resume();
+    }
+  });
+
+  KEYS.forEach(k => show(k, 0));
+  if (!haveProf()) $('settings').open = true;
+  ui();
+})();
+</script>
+</body>
+</html>
