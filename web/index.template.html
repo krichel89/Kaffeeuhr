@@ -1,0 +1,462 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0a1a3c">
+<meta name="mobile-web-app-capable" content="yes">
+<title>Kaffeeuhr</title>
+<style>
+  @font-face { font-family:"C059"; font-weight:400; src:url(data:font/woff2;base64,@@C059_ROMAN@@) format("woff2"); }
+  @font-face { font-family:"C059"; font-weight:700; src:url(data:font/woff2;base64,@@C059_BOLD@@) format("woff2"); }
+  :root { --bg:#0a1a3c; --bg2:#0e2350; --fg:#f4ecd8; --dim:#8fa3c7; --acc:#e9b94f; --run:#ffd36b; --ok:#8be0b0;
+    --card:#122a5c; --on:#173877; --line:#2c4b8f;
+    --serif:"C059","Century Schoolbook","New Century Schoolbook",Georgia,serif; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html,body { margin:0; height:100%; background:var(--bg); color:var(--fg);
+    font-family:var(--serif); overscroll-behavior:none; }
+  button,input,summary { font-family:inherit; }
+  body { display:flex; flex-direction:column; padding:env(safe-area-inset-top) 14px env(safe-area-inset-bottom); }
+  .status { text-align:center; padding:8px 0 0; font-size:17px; letter-spacing:.04em; color:var(--dim); }
+  .status b { color:var(--acc); }
+
+  /* Anzeigen */
+  .panels { flex:1; display:flex; flex-direction:column; min-height:0; }
+  .panel { flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center; min-height:0;
+    border-radius:18px; margin:4px 0; }
+  .panel.on { background:var(--on); }
+  .lbl { font-size:18px; color:var(--dim); letter-spacing:.12em; text-transform:uppercase; }
+  .panel.on .lbl { color:var(--run); }
+  .digits { font-variant-numeric:lining-nums tabular-nums; font-feature-settings:"lnum","tnum";
+    font-weight:700; line-height:1.05; white-space:nowrap; font-size:min(28vw, 16vh); }
+  .panel.on .digits { color:var(--run); }
+  .soll { font-size:14px; color:var(--dim); font-variant-numeric:tabular-nums; min-height:18px; }
+  .dial { display:none; }
+  body.analog .dial { display:block; flex:1 1 0; min-height:0; width:100%; }
+  body.analog .digits { font-size:min(10vw, 5vh); margin-top:8px; }
+  @media (orientation:landscape) {
+    .panels { flex-direction:row; gap:10px; }
+    .digits { font-size:min(14vw, 40vh); }
+    body.analog .digits { font-size:min(5vw, 8vh); }
+    body.analog .soll { display:none; }
+  }
+
+  /* Zifferblatt */
+  .dial .face { fill:none; stroke:var(--line); stroke-width:2; }
+  .dial .tk { stroke:var(--dim); stroke-width:1; }
+  .dial .tk.maj { stroke:var(--fg); stroke-width:2; }
+  .dial text { font-family:var(--serif); text-anchor:middle; }
+  .dial .num { fill:var(--dim); font-size:14px; }
+  .dial .mtxt { fill:var(--dim); font-size:15px; }
+  .dial .hand { stroke:var(--fg); stroke-width:3; stroke-linecap:round; }
+  .dial .hub { fill:var(--fg); }
+  .panel.on .dial .hand { stroke:var(--run); }
+  .panel.on .dial .hub { fill:var(--run); }
+  .dial .ptr { fill:none; stroke:var(--dim); stroke-width:1.2; }
+  .dial .ptr.act { fill:var(--acc); stroke:var(--acc); }
+
+  /* Pegel und Bedienung */
+  .meter { position:relative; height:22px; background:var(--card); border-radius:11px; overflow:hidden; margin:4px 0 4px; flex:none; }
+  .bar { position:absolute; inset:0 auto 0 0; width:0; background:linear-gradient(90deg,#3b82f6,var(--run)); }
+  .thrMark { position:absolute; top:0; bottom:0; width:3px; background:var(--fg); }
+  .db { text-align:center; color:var(--dim); font-size:13px; margin-bottom:4px; font-variant-numeric:tabular-nums; min-height:18px; }
+  .row { display:flex; gap:10px; margin:6px 0; align-items:center; }
+  button { flex:1; border:0; border-radius:14px; padding:15px 8px; font-size:17px; font-weight:700;
+    background:var(--card); color:var(--fg); }
+  button.main { background:var(--acc); color:var(--bg); }
+  button.sel { background:var(--acc); color:var(--bg); }
+  button.small { flex:none; padding:10px 18px; font-size:16px; }
+  button.gear { flex:0 0 56px; font-size:22px; padding:12px 0; }
+  #go { flex:1.4; } #go, #reset { font-size:15px; padding:15px 4px; white-space:nowrap; }
+  button:active { filter:brightness(1.3); }
+  .plbl { color:var(--dim); font-size:15px; letter-spacing:.06em; margin-right:2px; }
+  .pre { justify-content:center; margin:2px 0; }
+  .hist { font-size:15px; color:var(--dim); text-align:center; min-height:22px; margin:2px 0; font-variant-numeric:tabular-nums; }
+  .hist b { color:var(--fg); font-weight:700; }
+  .err { color:#ff8a8a; text-align:center; font-size:14px; min-height:18px; }
+
+  /* Unterfenster */
+  .dlg { position:fixed; inset:0; background:rgba(3,10,28,.78); display:none; align-items:flex-end; justify-content:center; z-index:10; }
+  .dlg.open { display:flex; }
+  .card { width:100%; max-width:560px; max-height:94vh; background:var(--bg2); border-radius:20px 20px 0 0;
+    display:flex; flex-direction:column; padding:12px 14px calc(12px + env(safe-area-inset-bottom)); border:1px solid var(--line); }
+  .dhead { display:flex; align-items:center; justify-content:space-between; font-size:21px; font-weight:700; }
+  .dhead button { flex:none; padding:8px 16px; font-size:16px; }
+  .dscroll { overflow-y:auto; flex:1; min-height:0; margin-top:2px; }
+  .sec { font-size:13px; letter-spacing:.12em; text-transform:uppercase; color:var(--acc); margin:16px 2px 4px; }
+  label { display:block; font-size:14px; color:var(--dim); margin:8px 2px 0; }
+  label span { color:var(--fg); float:right; font-variant-numeric:tabular-nums; }
+  input[type=range] { width:100%; accent-color:var(--acc); height:34px; }
+  .prow { display:flex; align-items:flex-end; gap:8px; margin:6px 0; }
+  .prow b { width:22px; color:var(--acc); font-size:20px; padding-bottom:9px; }
+  .prow label { flex:1; margin:0; font-size:13px; }
+  input[type=number] { width:100%; margin-top:3px; background:var(--card); color:var(--fg); border:1px solid var(--line);
+    border-radius:10px; padding:10px; font-size:18px; font-variant-numeric:tabular-nums; }
+  .prof { font-size:14px; color:var(--dim); margin:6px 2px; }
+  .prof b { color:var(--ok); font-weight:700; }
+  ol { color:var(--dim); font-size:14px; padding-left:20px; margin:6px 0; }
+</style>
+</head>
+<body>
+  <div class="status" id="status">Aus</div>
+  <div class="panels">
+    <div class="panel" id="p-mill"><div class="lbl">Mühle</div><svg class="dial" id="dial-mill" viewBox="0 0 200 200"></svg><div class="digits" id="d-mill">0.0</div><div class="soll" id="t-mill"></div></div>
+    <div class="panel" id="p-mach"><div class="lbl">Maschine</div><svg class="dial" id="dial-mach" viewBox="0 0 200 200"></svg><div class="digits" id="d-mach">0.0</div><div class="soll" id="t-mach"></div></div>
+  </div>
+  <div class="hist" id="hist"></div>
+  <div class="err" id="err"></div>
+
+  <div class="meter"><div class="bar" id="bar"></div><div class="thrMark" id="thrMark"></div></div>
+  <div class="db" id="db">– dB</div>
+
+  <div class="row pre"><span class="plbl">Soll</span>
+    <button class="small" data-pre="0">1</button><button class="small" data-pre="1">2</button><button class="small" data-pre="2">3</button>
+  </div>
+  <div class="row">
+    <button class="main" id="go">Lauschen starten</button>
+    <button id="reset">Zurücksetzen</button>
+    <button class="gear" id="gear" aria-label="Einstellungen">⚙</button>
+  </div>
+
+  <div class="dlg" id="dlg"><div class="card">
+    <div class="dhead"><span>Einstellungen</span><button id="dclose">Schließen</button></div>
+    <div class="meter"><div class="bar" id="bar2"></div><div class="thrMark" id="thrMark2"></div></div>
+    <div class="db" id="db2">– dB</div>
+    <div class="err" id="err2"></div>
+    <div class="dscroll">
+      <div class="sec">Anzeige</div>
+      <div class="row"><button id="v-dig">Digital</button><button id="v-ana">Analog</button></div>
+
+      <div class="sec">Voreinstellungen · Sollzeiten (s)</div>
+      <div class="prow"><b>1</b><label>Mühle<input type="number" inputmode="decimal" step="0.5" min="0" max="599" id="pm0"></label><label>Maschine<input type="number" inputmode="decimal" step="0.5" min="0" max="599" id="pc0"></label></div>
+      <div class="prow"><b>2</b><label>Mühle<input type="number" inputmode="decimal" step="0.5" min="0" max="599" id="pm1"></label><label>Maschine<input type="number" inputmode="decimal" step="0.5" min="0" max="599" id="pc1"></label></div>
+      <div class="prow"><b>3</b><label>Mühle<input type="number" inputmode="decimal" step="0.5" min="0" max="599" id="pm2"></label><label>Maschine<input type="number" inputmode="decimal" step="0.5" min="0" max="599" id="pc2"></label></div>
+
+      <div class="sec">Anlernen</div>
+      <ol>
+        <li>„Schwelle automatisch“: Alles aus, 2 s Ruhe messen.</li>
+        <li>„Mühle anlernen“ tippen, Mühle 4 s laufen lassen.</li>
+        <li>„Maschine anlernen“ tippen, Pumpe/Bezug 4 s laufen lassen.</li>
+      </ol>
+      <div class="prof" id="prof"></div>
+      <div class="row"><button id="tr-mill">Mühle anlernen</button><button id="tr-mach">Maschine anlernen</button></div>
+
+      <div class="sec">Empfindlichkeit</div>
+      <label>Schwelle (Lautstärke) <span id="thrVal"></span></label>
+      <input type="range" id="thr" min="-70" max="-5" step="1">
+      <label>Nachlaufzeit (Pause, ab der Schluss ist) <span id="holdVal"></span></label>
+      <input type="range" id="hold" min="3" max="40" step="1">
+      <label>Toleranz Klangvergleich (kleiner = strenger) <span id="tolVal"></span></label>
+      <input type="range" id="tol" min="2" max="20" step="0.5">
+      <div class="row"><button id="auto">Schwelle automatisch (Ruhe messen)</button></div>
+    </div>
+  </div></div>
+
+<script>
+(() => {
+  'use strict';
+  const $ = id => document.getElementById(id);
+  const KEYS = ['mill', 'mach'];
+  const NAME = { mill:'Mühle', mach:'Maschine' };
+  const SHORT = { mill:'Mü', mach:'Ma' };
+  const MIN_DUR = 0.8;      // kürzere Geräusche gelten als Störung
+  const START_DELAY = 120;  // ms passender Klang bis Start (Start wird zurückdatiert)
+  const TRAIN_MS = 4000, TRAIN_MIN_FRAMES = 40;
+  const DB_MIN = -80, NB = 20, ALPHA = 0.25, RUN_TOL = 1.5;
+
+  // Einstellungen; pre[i] = [Sollzeit Mühle, Sollzeit Maschine] in Sekunden
+  let cfg = { thr:-35, hold:8, tol:8, view:'digital', act:0, pre:[[10, 27], [12, 30], [8, 25]] };
+  let prof = { mill:null, mach:null };
+  try { const c = JSON.parse(localStorage.getItem('espresso-cfg') || '{}');
+    ['thr', 'hold', 'tol'].forEach(k => { if (typeof c[k] === 'number') cfg[k] = c[k]; });
+    if (c.view === 'digital' || c.view === 'analog') cfg.view = c.view;
+    if ([0, 1, 2].includes(c.act)) cfg.act = c.act;
+    if (Array.isArray(c.pre) && c.pre.length === 3 && c.pre.every(p => Array.isArray(p) && p.length === 2 && p.every(x => typeof x === 'number' && x >= 0)))
+      cfg.pre = c.pre;
+  } catch(e){}
+  try { const p = JSON.parse(localStorage.getItem('espresso-prof') || 'null');
+        if (p) KEYS.forEach(k => { if (Array.isArray(p[k]) && p[k].length === NB) prof[k] = p[k]; }); } catch(e){}
+  const saveCfg = () => { try { localStorage.setItem('espresso-cfg', JSON.stringify(cfg)); } catch(e){} };
+  const saveProf = () => { try { localStorage.setItem('espresso-prof', JSON.stringify(prof)); } catch(e){} };
+
+  let ctx=null, analyser=null, stream=null, tbuf=null, fbuf=null, bands=[], raf=0, wake=null;
+  let listening=false, runKey=null, aboveKey=null, aboveSince=null, lastAbove=0, t0=0;
+  let lastRes = { mill:0, mach:0 }, history = [];
+  let calib=null, training=null, sm=null, prevGate=false;
+
+  const fmt = s => {
+    const t = Math.floor(s*10 + 1e-6);
+    const m = Math.floor(t/600), r = (t%600)/10;
+    return m ? m + ':' + (r<10?'0':'') + r.toFixed(1) : r.toFixed(1);
+  };
+  const pct = db => Math.max(0, Math.min(100, (db - DB_MIN) / -DB_MIN * 100));
+  const haveProf = () => KEYS.some(k => prof[k]);
+  const setDb = t => { $('db').textContent = t; $('db2').textContent = t; };
+  const setErr = t => { $('err').textContent = t; $('err2').textContent = t; };
+  const target = k => cfg.pre[cfg.act][k === 'mill' ? 0 : 1];
+
+  // ---------- Zifferblatt (60 s pro Umlauf) ----------
+  function dialSvg(k) {
+    let s = '<circle class="face" cx="100" cy="100" r="88"/>';
+    for (let i = 0; i < 60; i++) {
+      const maj = i % 5 === 0;
+      s += '<line class="tk' + (maj ? ' maj' : '') + '" x1="100" y1="16" x2="100" y2="' + (maj ? 26 : 21) +
+           '" transform="rotate(' + (i * 6) + ' 100 100)"/>';
+    }
+    for (let n = 5; n <= 60; n += 5) {
+      const a = n * 6 * Math.PI / 180;
+      s += '<text class="num" x="' + (100 + 62 * Math.sin(a)).toFixed(1) + '" y="' + (100 - 62 * Math.cos(a) + 5).toFixed(1) + '">' + n + '</text>';
+    }
+    s += '<g id="tg-' + k + '">';
+    for (let i = 0; i < 3; i++) s += '<polygon class="ptr" points="100,12 94.5,2 105.5,2"/>';
+    s += '</g>';
+    s += '<text class="mtxt" id="m-' + k + '" x="100" y="142"></text>';
+    s += '<g id="h-' + k + '" transform="rotate(0 100 100)"><line class="hand" x1="100" y1="116" x2="100" y2="22"/><circle class="hub" cx="100" cy="100" r="6"/></g>';
+    return s;
+  }
+  function renderTargets() {
+    KEYS.forEach(k => {
+      $('tg-' + k).childNodes.forEach((p, i) => {
+        p.setAttribute('transform', 'rotate(' + ((cfg.pre[i][k === 'mill' ? 0 : 1] % 60) * 6) + ' 100 100)');
+        p.setAttribute('class', 'ptr' + (i === cfg.act ? ' act' : ''));
+      });
+      $('t-' + k).textContent = 'Soll ' + fmt(target(k)) + ' s';
+    });
+  }
+  function show(k, s) {
+    $('d-' + k).textContent = fmt(s);
+    $('h-' + k).setAttribute('transform', 'rotate(' + ((s % 60) * 6).toFixed(2) + ' 100 100)');
+    $('m-' + k).textContent = s >= 60 ? Math.floor(s / 60) + ' min' : '';
+  }
+
+  // ---------- Oberfläche ----------
+  function ui() {
+    KEYS.forEach(k => $('p-' + k).classList.toggle('on', runKey === k));
+    document.body.classList.toggle('analog', cfg.view === 'analog');
+    $('v-dig').classList.toggle('sel', cfg.view === 'digital');
+    $('v-ana').classList.toggle('sel', cfg.view === 'analog');
+    document.querySelectorAll('[data-pre]').forEach(b => b.classList.toggle('sel', +b.dataset.pre === cfg.act));
+    $('status').innerHTML = !listening ? 'Aus' :
+      training ? '<b>Anlernen: ' + NAME[training.key] + ' …</b>' :
+      runKey ? '<b>● ' + NAME[runKey] + ' läuft</b>' :
+      haveProf() ? '<b>Wartet auf Mühle / Maschine …</b>' : '<b>Erst anlernen (⚙ Einstellungen)</b>';
+    $('go').textContent = listening ? 'Lauschen beenden' : 'Lauschen starten';
+    $('thrVal').textContent = cfg.thr + ' dB';
+    $('holdVal').textContent = (cfg.hold/10).toFixed(1) + ' s';
+    $('tolVal').textContent = cfg.tol.toFixed(1) + ' dB';
+    $('thr').value = cfg.thr; $('hold').value = cfg.hold; $('tol').value = cfg.tol;
+    $('thrMark').style.left = $('thrMark2').style.left = pct(cfg.thr) + '%';
+    $('prof').innerHTML = KEYS.map(k => NAME[k] + ': ' + (prof[k] ? '<b>angelernt ✓</b>' : 'nicht angelernt')).join(' · ');
+    $('hist').innerHTML = history.slice(0, 6).map((h, i) =>
+      (i ? '' : '<b>') + SHORT[h.k] + ' ' + fmt(h.t) + (i ? '' : '</b>')).join(' · ');
+    renderTargets();
+  }
+  function syncInputs() {
+    for (let i = 0; i < 3; i++) { $('pm' + i).value = cfg.pre[i][0]; $('pc' + i).value = cfg.pre[i][1]; }
+  }
+
+  // Unterfenster (Zurück-Taste schließt es)
+  let pushed = false;
+  function openDlg() {
+    syncInputs();
+    $('dlg').classList.add('open');
+    try { history.pushState({ dlg:1 }, ''); pushed = true; } catch(e) { pushed = false; }
+  }
+  function closeDlg() {
+    if (pushed) { pushed = false; try { history.back(); return; } catch(e){} }
+    $('dlg').classList.remove('open');
+  }
+  window.addEventListener('popstate', () => { pushed = false; $('dlg').classList.remove('open'); });
+
+  // ---------- Klanganalyse ----------
+  function makeBands() {
+    const nyq = ctx.sampleRate / 2, hz = nyq / analyser.frequencyBinCount;
+    const lo = 60, hi = Math.min(10000, nyq * 0.95);
+    bands = [];
+    for (let i = 0; i < NB; i++) {
+      const a = lo * Math.pow(hi/lo, i/NB), b = lo * Math.pow(hi/lo, (i+1)/NB);
+      const ia = Math.max(1, Math.floor(a/hz)), ib = Math.max(ia + 1, Math.ceil(b/hz));
+      bands.push([ia, ib]);
+    }
+  }
+
+  // Klangform: Bandpegel in dB, Mittelwert abgezogen (unabhängig von der Lautstärke)
+  function features() {
+    analyser.getFloatFrequencyData(fbuf);
+    const v = new Array(NB); let m = 0;
+    for (let i = 0; i < NB; i++) {
+      const [ia, ib] = bands[i]; let p = 0;
+      for (let k = ia; k < ib; k++) p += Math.pow(10, Math.max(-140, fbuf[k]) / 10);
+      v[i] = 10 * Math.log10(p / (ib - ia) + 1e-14); m += v[i];
+    }
+    m /= NB;
+    for (let i = 0; i < NB; i++) v[i] -= m;
+    return v;
+  }
+  const dist = (a, b) => { let s = 0; for (let i = 0; i < NB; i++) { const d = a[i] - b[i]; s += d*d; } return Math.sqrt(s / NB); };
+
+  function level() {
+    analyser.getFloatTimeDomainData(tbuf);
+    let s = 0;
+    for (let i = 0; i < tbuf.length; i++) s += tbuf[i]*tbuf[i];
+    const rms = Math.sqrt(s / tbuf.length);
+    return rms > 0 ? Math.max(DB_MIN, 20*Math.log10(rms)) : DB_MIN;
+  }
+
+  async function start() {
+    setErr('');
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio:{
+        echoCancellation:false, noiseSuppression:false, autoGainControl:false } });
+      ctx = new (window.AudioContext || window.webkitAudioContext)();
+      if (ctx.state === 'suspended') await ctx.resume();
+      const src = ctx.createMediaStreamSource(stream);
+      analyser = ctx.createAnalyser(); analyser.fftSize = 2048; analyser.smoothingTimeConstant = 0.3;
+      src.connect(analyser);
+      tbuf = new Float32Array(analyser.fftSize);
+      fbuf = new Float32Array(analyser.frequencyBinCount);
+      makeBands();
+    } catch (e) {
+      setErr('Mikrofon nicht verfügbar: ' + (e && e.name || e) +
+        (location.protocol === 'file:' ? ' (Seite muss über https geöffnet werden)' : ''));
+      return;
+    }
+    listening = true; runKey = null; aboveSince = null; aboveKey = null; sm = null; prevGate = false;
+    try { if (navigator.wakeLock) wake = await navigator.wakeLock.request('screen'); } catch(e){}
+    ui(); loop();
+  }
+
+  function stop() {
+    listening = false; runKey = null; training = null; calib = null; cancelAnimationFrame(raf);
+    if (stream) stream.getTracks().forEach(t => t.stop());
+    if (ctx) ctx.close();
+    ctx = analyser = stream = null;
+    try { if (wake) wake.release(); } catch(e){}
+    wake = null;
+    $('bar').style.width = $('bar2').style.width = '0'; setDb('– dB');
+    KEYS.forEach(k => show(k, lastRes[k]));
+    $('auto').textContent = 'Schwelle automatisch (Ruhe messen)';
+    ui();
+  }
+
+  function loop() {
+    if (!listening) return;
+    const now = performance.now();
+    const db = level();
+    $('bar').style.width = $('bar2').style.width = pct(db) + '%';
+    const gate = db > cfg.thr;
+    let f = null;
+    if (gate) {
+      f = features();
+      if (!prevGate || !sm) sm = f.slice();
+      else for (let i = 0; i < NB; i++) sm[i] += ALPHA * (f[i] - sm[i]);
+    }
+    prevGate = gate;
+
+    // Ruhepegel messen
+    if (calib) {
+      calib.max = Math.max(calib.max, db);
+      setDb(Math.round(db) + ' dB');
+      if (now >= calib.end) {
+        cfg.thr = Math.min(-5, Math.round(calib.max + 10)); saveCfg(); calib = null;
+        $('auto').textContent = 'Schwelle automatisch (Ruhe messen)'; ui();
+      }
+      raf = requestAnimationFrame(loop); return;
+    }
+
+    // Anlernen
+    if (training) {
+      const left = Math.max(0, training.end - now);
+      if (gate) { for (let i = 0; i < NB; i++) training.sum[i] += f[i]; training.n++; }
+      setDb(NAME[training.key] + ' anlernen … ' + Math.ceil(left/1000) + ' s (' +
+        Math.round(db) + ' dB' + (gate ? '' : ', zu leise') + ')');
+      if (now >= training.end) {
+        const t = training; training = null;
+        if (t.n >= TRAIN_MIN_FRAMES) {
+          prof[t.key] = t.sum.map(x => x / t.n); saveProf(); setErr('');
+        } else {
+          setErr('Zu leise / zu kurz – Schwelle senken oder näher ans Gerät.');
+        }
+        ui();
+      }
+      raf = requestAnimationFrame(loop); return;
+    }
+
+    // Klang zuordnen
+    let ds = {}, best = null;
+    if (gate) KEYS.forEach(k => { if (prof[k]) {
+      ds[k] = dist(sm, prof[k]);
+      if (best === null || ds[k] < ds[best]) best = k; } });
+    setDb(!gate ? Math.round(db) + ' dB' :
+      Math.round(db) + ' dB · Abstand ' + KEYS.filter(k => prof[k]).map(k => NAME[k] + ' ' + ds[k].toFixed(1)).join(' · '));
+
+    if (runKey === null) {
+      const k = (gate && best !== null && ds[best] <= cfg.tol) ? best : null;
+      if (k !== null) {
+        if (aboveKey !== k) { aboveKey = k; aboveSince = now; }
+        if (now - aboveSince >= START_DELAY) {
+          runKey = k; t0 = aboveSince; lastAbove = now; aboveKey = null; ui();
+        }
+      } else { aboveKey = null; aboveSince = null; }
+    } else {
+      const k = runKey;
+      if (gate && prof[k] && ds[k] <= cfg.tol * RUN_TOL) lastAbove = now;
+      if (now - lastAbove >= cfg.hold * 100) {      // Geräusch vorbei
+        const el = (lastAbove - t0) / 1000;
+        runKey = null; aboveKey = null; aboveSince = null;
+        if (el >= MIN_DUR) { lastRes[k] = el; history.unshift({ k, t:el }); }
+        show(k, lastRes[k]); ui();
+      } else {
+        show(k, (now - t0) / 1000);
+      }
+    }
+    raf = requestAnimationFrame(loop);
+  }
+
+  function train(k) {
+    if (!listening) { setErr('Erst „Lauschen starten“ (Hauptfenster).'); return; }
+    setErr(''); runKey = null;
+    training = { key:k, end:performance.now() + TRAIN_MS, sum:new Array(NB).fill(0), n:0 };
+    ui();
+  }
+
+  // ---------- Bedienung ----------
+  $('go').onclick = () => listening ? stop() : start();
+  $('reset').onclick = () => { lastRes = { mill:0, mach:0 }; history = []; runKey = null;
+    aboveKey = null; aboveSince = null; KEYS.forEach(k => show(k, 0)); ui(); };
+  $('gear').onclick = openDlg;
+  $('dclose').onclick = closeDlg;
+  $('dlg').addEventListener('click', e => { if (e.target === $('dlg')) closeDlg(); });
+  $('v-dig').onclick = () => { cfg.view = 'digital'; saveCfg(); ui(); };
+  $('v-ana').onclick = () => { cfg.view = 'analog'; saveCfg(); ui(); };
+  document.querySelectorAll('[data-pre]').forEach(b => b.onclick = () => { cfg.act = +b.dataset.pre; saveCfg(); ui(); });
+  for (let i = 0; i < 3; i++) [['pm', 0], ['pc', 1]].forEach(([id, j]) => {
+    $(id + i).addEventListener('input', e => {
+      const v = parseFloat(e.target.value.replace(',', '.'));
+      if (isFinite(v) && v >= 0 && v <= 599) { cfg.pre[i][j] = v; saveCfg(); ui(); }
+    });
+  });
+  $('thr').oninput = e => { cfg.thr = +e.target.value; saveCfg(); ui(); };
+  $('hold').oninput = e => { cfg.hold = +e.target.value; saveCfg(); ui(); };
+  $('tol').oninput = e => { cfg.tol = +e.target.value; saveCfg(); ui(); };
+  $('tr-mill').onclick = () => train('mill');
+  $('tr-mach').onclick = () => train('mach');
+  $('auto').onclick = () => {
+    if (!listening) { setErr('Erst „Lauschen starten“ (Hauptfenster).'); return; }
+    setErr(''); calib = { max:DB_MIN, end:performance.now() + 2000 };
+    $('auto').textContent = 'Messe Ruhe … (2 s, alles aus)';
+  };
+  document.addEventListener('visibilitychange', async () => {
+    if (document.visibilityState === 'visible' && listening) {
+      try { if (navigator.wakeLock) wake = await navigator.wakeLock.request('screen'); } catch(e){}
+      if (ctx && ctx.state === 'suspended') ctx.resume();
+    }
+  });
+
+  KEYS.forEach(k => { $('dial-' + k).innerHTML = dialSvg(k); show(k, 0); });
+  ui();
+  if (!haveProf()) openDlg();
+})();
+</script>
+</body>
+</html>

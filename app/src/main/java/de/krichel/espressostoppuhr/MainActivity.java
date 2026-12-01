@@ -88,6 +88,16 @@ public class MainActivity extends Activity {
     }
 
     @Override
+    public void onBackPressed() {
+        // Zurück schließt zuerst das Einstellungs-Unterfenster (liegt im WebView-Verlauf)
+        if (web != null && web.canGoBack()) {
+            web.goBack();
+        } else {
+            super.onBackPressed();
+        }
+    }
+
+    @Override
     protected void onDestroy() {
         if (web != null) {
             web.destroy();
