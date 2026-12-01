@@ -7,7 +7,7 @@
 
     <application
         android:allowBackup="true"
-        android:label="Espresso-Stoppuhr"
+        android:label="Kaffeeuhr"
         android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
 
         <activity
