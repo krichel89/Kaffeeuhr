@@ -71,7 +71,12 @@ public class MainActivity extends Activity {
             }
         });
 
-        web.loadUrl("https://appassets.androidplatform.net/assets/index.html");
+        String ver = "";
+        try {
+            ver = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+        } catch (PackageManager.NameNotFoundException ignored) {
+        }
+        web.loadUrl("https://appassets.androidplatform.net/assets/index.html?v=" + ver);
     }
 
     @Override

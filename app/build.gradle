@@ -10,8 +10,10 @@ android {
         applicationId 'de.krichel.espressostoppuhr'
         minSdk 24
         targetSdk 34
-        versionCode 1
-        versionName '1.0'
+        // Jeder GitHub-Actions-Lauf hat eine fortlaufende Nummer -> versionCode steigt mit jedem Build
+        def run = (System.getenv('GITHUB_RUN_NUMBER') ?: '1').toInteger()
+        versionCode run
+        versionName "1.0.${run}"
     }
 
     buildTypes {

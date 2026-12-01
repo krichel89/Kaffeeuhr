@@ -94,6 +94,7 @@
     border-radius:10px; padding:10px; font-size:18px; font-variant-numeric:tabular-nums; }
   .prof { font-size:14px; color:var(--dim); margin:6px 2px; }
   .prof b { color:var(--ok); font-weight:700; }
+  .ver { text-align:center; color:var(--dim); font-size:13px; margin:14px 0 4px; }
   ol { color:var(--dim); font-size:14px; padding-left:20px; margin:6px 0; }
 </style>
 </head>
@@ -149,6 +150,7 @@
       <label>Toleranz Klangvergleich (kleiner = strenger) <span id="tolVal"></span></label>
       <input type="range" id="tol" min="2" max="20" step="0.5">
       <div class="row"><button id="auto">Schwelle automatisch (Ruhe messen)</button></div>
+      <div class="ver" id="ver"></div>
     </div>
   </div></div>
 
@@ -453,6 +455,7 @@
     }
   });
 
+  try { const v = new URLSearchParams(location.search).get('v'); if (v) $('ver').textContent = 'Version ' + v; } catch(e){}
   KEYS.forEach(k => { $('dial-' + k).innerHTML = dialSvg(k); show(k, 0); });
   ui();
   if (!haveProf()) openDlg();
