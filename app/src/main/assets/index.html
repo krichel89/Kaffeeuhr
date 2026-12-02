@@ -17,7 +17,7 @@
     font-family:var(--serif); overscroll-behavior:none; }
   button,input,summary { font-family:inherit; }
   body { display:flex; flex-direction:column; padding:env(safe-area-inset-top) 14px env(safe-area-inset-bottom); }
-  .status { text-align:center; padding:8px 0 0; font-size:17px; letter-spacing:.04em; color:var(--dim); }
+  .status { text-align:center; padding:8px 0 0; height:30px; white-space:nowrap; overflow:hidden; font-size:17px; letter-spacing:.04em; color:var(--dim); }
   .status b { color:var(--acc); }
 
   /* Anzeige: eine Uhr, Überschrift = erkanntes Gerät */
@@ -25,7 +25,7 @@
   .panel { flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center; min-height:0;
     border-radius:18px; margin:4px 0; }
   .panel.on { background:var(--on); }
-  .lbl { font-size:26px; min-height:1.3em; font-weight:700; color:var(--dim); letter-spacing:.08em; text-transform:uppercase; padding:6px 0; }
+  .lbl { font-size:26px; height:1.5em; white-space:nowrap; overflow:hidden; font-weight:700; color:var(--dim); letter-spacing:.08em; text-transform:uppercase; padding:6px 0; }
   .lbl.unk { font-size:19px; font-weight:400; }
   .panel.on .lbl { color:var(--run); }
   .digits { font-variant-numeric:lining-nums tabular-nums; font-feature-settings:"lnum","tnum";
@@ -68,9 +68,9 @@
   button.gear { flex:0 0 48px; font-size:22px; padding:12px 0; }
   #go { flex:1.3; } #go, #reset { font-size:14px; padding:15px 2px; white-space:nowrap; }
   button:active { filter:brightness(1.3); }
-  .hist { font-size:15px; color:var(--dim); text-align:center; min-height:22px; margin:2px 0; font-variant-numeric:tabular-nums; }
+  .hist { font-size:15px; color:var(--dim); text-align:center; height:22px; white-space:nowrap; overflow:hidden; margin:2px 0; font-variant-numeric:tabular-nums; }
   .hist b { color:var(--fg); font-weight:700; }
-  .err { color:#ff8a8a; text-align:center; font-size:14px; min-height:18px; }
+  .err { color:#ff8a8a; text-align:center; font-size:14px; height:18px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 
   /* Unterfenster */
   .dlg { position:fixed; inset:0; background:rgba(3,10,28,.78); display:none; align-items:flex-end; justify-content:center; z-index:10; }
@@ -98,7 +98,7 @@
 </style>
 </head>
 <body>
-  <div class="status" id="status">Warte</div>
+  <div class="status" id="status"></div>
   <div class="panels">
     <div class="panel" id="panel">
       <div class="lbl unk" id="lbl"></div>
@@ -261,7 +261,7 @@
     $('lbl').textContent = cur ? NAME[cur] : '';
     $('lbl').classList.toggle('unk', !cur);
     document.body.classList.add('analog');
-    $('status').innerHTML = listening ? '<b>Lausche</b>' : 'Warte';
+    $('status').innerHTML = listening ? '<b>Lausche</b>' : '';
     $('go').textContent = listening ? 'Stopp' : 'Start';
     $('thrVal').textContent = cfg.thr + ' dB';
     $('holdVal').textContent = (cfg.hold/10).toFixed(1) + ' s';
@@ -478,6 +478,30 @@
       if (isFinite(v) && v >= 0 && v <= SCALE) { cfg.pre[i][j] = v; saveCfg(); ui(); }
     });
   });
+  // Regler nur am Griff verstellbar: ein Tipp auf den Balken oder ein Wisch daneben ändert nichts
+  (() => {
+    let armed = null;
+    const near = (el, x) => {
+      const r = el.getBoundingClientRect(), mn = +el.min, mx = +el.max;
+      const cx = r.left + 10 + (+el.value - mn) / (mx - mn) * (r.width - 20);
+      return Math.abs(x - cx) <= 26;
+    };
+    const dsc = document.querySelector('.dscroll');
+    dsc.addEventListener('pointerdown', e => {
+      const t = e.target;
+      armed = (t.type === 'range' && near(t, e.clientX)) ? t : null;
+      if (t.type === 'range') t._keep = t.value;
+    }, true);
+    const end = () => { armed = null; };
+    dsc.addEventListener('pointerup', end, true); dsc.addEventListener('pointercancel', end, true);
+    const guard = e => {
+      const t = e.target;
+      if (t.type !== 'range') return;
+      if (armed === t) { t._keep = t.value; return; }
+      if (t._keep !== undefined && document.activeElement !== null) { t.value = t._keep; e.stopImmediatePropagation(); }
+    };
+    dsc.addEventListener('input', guard, true); dsc.addEventListener('change', guard, true);
+  })();
   $('thr').oninput = e => { cfg.thr = +e.target.value; saveCfg(); ui(); };
   $('hold').oninput = e => { cfg.hold = +e.target.value; saveCfg(); ui(); };
   $('tol').oninput = e => { cfg.tol = +e.target.value; saveCfg(); ui(); };
