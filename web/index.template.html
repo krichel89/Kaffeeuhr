@@ -79,11 +79,11 @@
     display:flex; flex-direction:column; padding:12px 14px calc(12px + env(safe-area-inset-bottom)); border:1px solid var(--line); }
   .dhead { display:flex; align-items:center; justify-content:space-between; font-size:21px; font-weight:700; }
   .dhead button { flex:none; padding:8px 16px; font-size:16px; }
-  .dscroll { overflow-y:auto; flex:1; min-height:0; margin-top:2px; }
+  .dscroll { overflow-y:auto; flex:1; min-height:0; margin-top:2px; padding-right:22px; }   /* rechter Rand ohne Regler: dort lässt sich scrollen */
   .sec { font-size:13px; letter-spacing:.12em; text-transform:uppercase; color:var(--acc); margin:16px 2px 4px; }
   label { display:block; font-size:14px; color:var(--dim); margin:8px 2px 0; }
   label span { color:var(--fg); float:right; font-variant-numeric:tabular-nums; }
-  input[type=range] { width:100%; accent-color:var(--acc); height:34px; }
+  input[type=range] { width:100%; accent-color:var(--acc); height:34px; touch-action:pan-y; }
   .prow { display:flex; align-items:flex-end; gap:8px; margin:6px 0; }
   .prow b { width:30px; height:30px; line-height:30px; margin-bottom:6px; text-align:center; border-radius:8px;
     background:var(--paper); font-size:18px; }
@@ -98,7 +98,7 @@
 </style>
 </head>
 <body>
-  <div class="status" id="status">Aus</div>
+  <div class="status" id="status">Warte</div>
   <div class="panels">
     <div class="panel" id="panel">
       <div class="lbl unk" id="lbl"></div>
@@ -114,7 +114,7 @@
   <div class="db" id="db">– dB</div>
 
   <div class="row">
-    <button class="main" id="go">Lauschen starten</button>
+    <button class="main" id="go">Start</button>
     <button id="reset">Zurücksetzen</button>
     <button class="gear" id="gear" aria-label="Einstellungen">⚙</button>
   </div>
@@ -261,12 +261,8 @@
     $('lbl').textContent = cur ? NAME[cur] : '';
     $('lbl').classList.toggle('unk', !cur);
     document.body.classList.add('analog');
-    $('status').innerHTML = starting ? '<b>Starte …</b>' : !listening ? 'Aus' :
-      training ? '<b>Anlernen: ' + NAME[training.key] + ' …</b>' :
-      runKey ? '<b>● ' + NAME[runKey] + ' läuft</b>' :
-      guess ? '<b>Prüfe Klang …</b>' :
-      haveProf() ? '<b>Wartet auf Mühle / Kaffeemaschine …</b>' : '<b>Erst anlernen (⚙ Einstellungen)</b>';
-    $('go').textContent = listening ? 'Lauschen beenden' : 'Lauschen starten';
+    $('status').innerHTML = listening ? '<b>Lausche</b>' : 'Warte';
+    $('go').textContent = listening ? 'Stopp' : 'Start';
     $('thrVal').textContent = cfg.thr + ' dB';
     $('holdVal').textContent = (cfg.hold/10).toFixed(1) + ' s';
     $('tolVal').textContent = cfg.tol.toFixed(1) + ' dB';
@@ -463,7 +459,7 @@
   }
 
   function train(k) {
-    if (!listening) { setErr('Mikrofon läuft noch nicht – „Lauschen starten“ tippen.'); return; }
+    if (!listening) { setErr('Mikrofon läuft noch nicht – „Start“ tippen.'); return; }
     setErr(''); runKey = null; cand = null;
     training = { key:k, end:performance.now() + TRAIN_MS, sum:new Array(NB).fill(0), n:0 };
     ui();
@@ -490,7 +486,7 @@
   $('tr-mill').onclick = () => train('mill');
   $('tr-mach').onclick = () => train('mach');
   $('auto').onclick = () => {
-    if (!listening) { setErr('Mikrofon läuft noch nicht – „Lauschen starten“ tippen.'); return; }
+    if (!listening) { setErr('Mikrofon läuft noch nicht – „Start“ tippen.'); return; }
     setErr(''); calib = { max:DB_MIN, end:performance.now() + 2000 };
     $('auto').textContent = 'Messe Hintergrund … (2 s, alles aus)';
   };
