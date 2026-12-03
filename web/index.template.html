@@ -359,9 +359,9 @@
 
   // Brücke zur Android-App: Alarm, der auch im Hintergrund / bei gesperrtem Bildschirm klingelt
   const BR = window.KaffeeBridge || null;
-  window.ringChanged = () => { try { $('ringname').textContent = 'Ton: ' + BR.getRingName(); } catch(e){} };
+  window.ringChanged = () => { micBack(); try { $('ringname').textContent = 'Ton: ' + BR.getRingName(); } catch(e){} };
   if (BR) { try { $('ringrow').style.display = ''; BR.setVibrate(!!cfg.vib); ringChanged(); } catch(e){} }
-  $('ringpick').onclick = () => { try { BR.pickRing(); } catch(e){} };
+  $('ringpick').onclick = () => { micPause(); try { BR.pickRing(); } catch(e){} };
   $('ringdef').onclick = () => { try { BR.resetRing(); ringChanged(); } catch(e){} };
   $('vib').checked = !!cfg.vib;
   $('vib').onchange = () => { cfg.vib = $('vib').checked; saveCfg(); try { if (BR) BR.setVibrate(cfg.vib); } catch(e){} };
@@ -392,7 +392,12 @@
       if (rctx.state === 'suspended') rctx.resume();
     } catch(e){}
   }
+  // Solange das Mikrofon offen ist, schaltet Android auf Telefon-Modus: alle Töne klingen dann dünn und verzerrt.
+  let micResume = false;
+  const micPause = () => { if (listening || starting) { micResume = true; stop(); } };
+  const micBack = () => { if (micResume && mode === 'coffee' && !T.ringing) { micResume = false; start(); } };
   function startRing() {
+    micPause();
     if (BR && BR.ringNow) { try { BR.ringNow(); } catch(e){} }
     else try {
       if (cfg.vib && navigator.vibrate) navigator.vibrate([600, 400, 600, 400, 600, 400, 600, 400, 600]);
@@ -403,7 +408,7 @@
     clearTimeout(ringStopT); ringStopT = setTimeout(() => { stopRing(); T.left = T.set; ui(); }, 180000);
   }
   function stopRing() {
-    clearTimeout(ringStopT); T.ringing = false;
+    clearTimeout(ringStopT); T.ringing = false; setTimeout(micBack, 0);
     try { if (ringSrc) ringSrc.stop(); } catch(e){}
     ringSrc = null;
     try { if (BR && BR.ringStop) BR.ringStop(); else if (navigator.vibrate) navigator.vibrate(0); } catch(e){}
@@ -679,7 +684,7 @@
   $('reset').onclick = () => { if (mode === 'timer') { timerReset(); return; } lastRes = { mill:0, mach:0 }; history = []; runKey = null; cur = null;
     aboveKey = null; aboveSince = null; show(0); ui(); };
   $('gear').onclick = openDlg;
-  $('mode').onclick = () => { mode = mode === 'timer' ? 'coffee' : 'timer'; ui(); };
+  $('mode').onclick = () => { mode = mode === 'timer' ? 'coffee' : 'timer'; if (mode === 'timer') micPause(); else micBack(); ui(); };
   $('digits').onclick = () => { if (mode === 'timer') openTime(); };
   $('tclose').onclick = closeSheet;
   $('tdlg').addEventListener('click', e => { if (e.target === $('tdlg')) closeSheet(); });

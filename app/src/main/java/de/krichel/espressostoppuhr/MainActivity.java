@@ -79,6 +79,7 @@ public class MainActivity extends Activity {
                             .putExtra(android.media.RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, false)
                             .putExtra(android.media.RingtoneManager.EXTRA_RINGTONE_TITLE, "Timer-Klingelton");
                     if (!cur.isEmpty()) i.putExtra(android.media.RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, Uri.parse(cur));
+                    ((android.media.AudioManager) getSystemService(Context.AUDIO_SERVICE)).setMode(android.media.AudioManager.MODE_NORMAL);
                     startActivityForResult(i, REQ_RING);
                 } catch (Exception ignored) {
                 }
@@ -109,6 +110,7 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void ringNow() {
             try {
+                ((android.media.AudioManager) getSystemService(Context.AUDIO_SERVICE)).setMode(android.media.AudioManager.MODE_NORMAL);
                 Intent svc = new Intent(MainActivity.this, AlarmService.class);
                 if (Build.VERSION.SDK_INT >= 26) startForegroundService(svc); else startService(svc);
             } catch (Exception ignored) {
@@ -164,9 +166,11 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int code, int result, Intent data) {
         super.onActivityResult(code, result, data);
-        if (code == REQ_RING && result == RESULT_OK && data != null) {
-            Uri u = data.getParcelableExtra(android.media.RingtoneManager.EXTRA_RINGTONE_PICKED_URI);
-            if (u != null) getSharedPreferences("kaffeeuhr", MODE_PRIVATE).edit().putString("ring_uri", u.toString()).apply();
+        if (code == REQ_RING) {
+            if (result == RESULT_OK && data != null) {
+                Uri u = data.getParcelableExtra(android.media.RingtoneManager.EXTRA_RINGTONE_PICKED_URI);
+                if (u != null) getSharedPreferences("kaffeeuhr", MODE_PRIVATE).edit().putString("ring_uri", u.toString()).apply();
+            }
             if (web != null) web.evaluateJavascript("window.ringChanged&&ringChanged()", null);
         }
     }
