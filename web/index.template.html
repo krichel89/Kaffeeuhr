@@ -86,6 +86,7 @@
   html.timer .dial .mtxt { fill:#7a4a52; }
   html.timer .dial .hand { stroke:#5a0c16; stroke-width:2; }
   html.timer .dial .hub { fill:#5a0c16; }
+  .dial .tzh { stroke:#b3202f; stroke-width:1.2; stroke-linecap:round; }
   .dial .shand { stroke:#b3202f; stroke-width:.9; stroke-linecap:round; }
   .dial .shub { fill:#b3202f; }
   html.timer .panel.on .dial .hand { stroke:#9b1c2c; }
@@ -301,9 +302,9 @@
   }
 
   // ---------- Timer ----------
-  const TSCALES = [10, 30, 60, 120];                 // Minuten pro Umlauf
+  const TSCALES = [12, 30, 60, 120];                 // Minuten pro Umlauf
   const scaleOf = sec => TSCALES.find(m => sec <= m * 60) || 120;
-  const LSTEP = { 10:1, 30:5, 60:5, 120:10 }, TPL = { 10:6, 30:10, 60:5, 120:5 }, MEDS = { 10:3, 30:5, 60:0, 120:0 };
+  const LSTEP = { 12:1, 30:5, 60:5, 120:10 }, TPL = { 12:5, 30:10, 60:5, 120:5 }, MEDS = { 12:0, 30:5, 60:0, 120:0 };
   const pad2 = n => (n < 10 ? '0' : '') + n;
   const tfmt = sec => { sec = Math.max(0, Math.round(sec)); const h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60), r = sec % 60;
     return h ? h + ':' + pad2(m) + ':' + pad2(r) : m + ':' + pad2(r); };
@@ -316,28 +317,30 @@
       s += '<line class="tk' + (maj ? ' maj' : med ? ' med' : '') + '" x1="100" y1="16" x2="100" y2="' + (16 + len) +
            '" transform="rotate(' + (i * 6) + ' 100 100)"/>';
     }
-    const fs = sm >= 60 ? 12 : sm === 10 ? 14 : 16;
+    const fs = sm >= 60 ? 12 : sm === 12 ? 14 : 16;
     for (let n = LSTEP[sm]; n <= sm; n += LSTEP[sm]) {
       const a = n * (360 / sm) * Math.PI / 180;
       s += '<text class="num" style="font-size:' + fs + 'px" x="' + (100 + 60 * Math.sin(a)).toFixed(1) + '" y="' +
            (100 - 60 * Math.cos(a) + fs * 0.34).toFixed(1) + '">' + n + '</text>';
     }
     s += '<text class="mtxt" id="m" x="100" y="138">min</text>';
+    s += '<g id="tz" transform="rotate(0 100 100)"><line class="tzh" x1="100" y1="100" x2="100" y2="16"/></g>';
     s += '<g id="sh" transform="rotate(0 100 100)"><line class="shand" x1="100" y1="124" x2="100" y2="16"/><circle class="shub" cx="100" cy="100" r="3"/></g>';
     s += '<g id="h" transform="rotate(0 100 100)"><line class="hand" x1="100" y1="114" x2="100" y2="20"/><circle class="hub" cx="100" cy="100" r="5"/></g>';
     return s;
   }
-  function wedge(a) {                                // Sektor von oben im Uhrzeigersinn bis Winkel a
-    if (a <= 0.05) return '';
-    if (a >= 359.95) return 'M100 14 A86 86 0 1 1 100 186 A86 86 0 1 1 100 14 Z';
-    const r = a * Math.PI / 180;
-    return 'M100 100 L100 14 A86 86 0 ' + (a > 180 ? 1 : 0) + ' 1 ' + (100 + 86 * Math.sin(r)).toFixed(2) + ' ' + (100 - 86 * Math.cos(r)).toFixed(2) + ' Z';
+  function wedge(a, b) {                             // Sektor im Uhrzeigersinn von Winkel a bis b (Restzeit)
+    if (b - a <= 0.05) return '';
+    if (a <= 0.05 && b >= 359.95) return 'M100 14 A86 86 0 1 1 100 186 A86 86 0 1 1 100 14 Z';
+    const pt = d => { const r = d * Math.PI / 180; return (100 + 86 * Math.sin(r)).toFixed(2) + ' ' + (100 - 86 * Math.cos(r)).toFixed(2); };
+    return 'M100 100 L' + pt(a) + ' A86 86 0 ' + (b - a > 180 ? 1 : 0) + ' 1 ' + pt(b) + ' Z';
   }
   function tshow() {
-    const left = tleft(), S = scaleOf(T.set) * 60, a = Math.min(360, left / S * 360);
+    const left = tleft(), S = scaleOf(T.set) * 60, b = Math.min(360, T.set / S * 360), a = Math.min(b, Math.max(0, (T.set - left) / S * 360));
     $('digits').textContent = tfmt(Math.ceil(left - 1e-6));
-    $('h').setAttribute('transform', 'rotate(' + (a % 360).toFixed(2) + ' 100 100)');
-    $('wd').setAttribute('d', wedge(a));
+    $('h').setAttribute('transform', 'rotate(' + a.toFixed(2) + ' 100 100)');      // Zeiger läuft vorwärts bis zum Zielzeiger
+    $('tz').setAttribute('transform', 'rotate(' + (b % 360).toFixed(2) + ' 100 100)');
+    $('wd').setAttribute('d', wedge(a, b));
     const el = Math.max(0, T.set - left);                       // Sekundenzeiger: ein Umlauf je 60 s, läuft mit der Zeit im Uhrzeigersinn
     $('sh').setAttribute('transform', 'rotate(' + ((el % 60) * 6).toFixed(2) + ' 100 100)');
   }
