@@ -72,6 +72,30 @@
   .hist b { color:var(--fg); font-weight:700; }
   .err { color:#ff8a8a; text-align:center; font-size:14px; height:18px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 
+  #go, #reset, #mode { font-size:14px; padding:15px 2px; white-space:nowrap; }
+  button.alert { background:var(--acc); color:var(--bg); animation:pulse .6s infinite; }
+  @keyframes pulse { 50% { opacity:.35; } }
+  .ring { animation:pulse .6s infinite; }
+
+  /* Timer: dunkle Rottöne, gleiche Form */
+  html.timer { --bg:#2a0b10; --bg2:#3a1017; --fg:#f5e6dc; --dim:#c4989d; --acc:#d9795a; --run:#ff9f7a;
+    --card:#4a141d; --on:#5c1a25; --line:#7a2a36; }
+  .dial .wedge { fill:rgba(120,20,34,.22); }
+  html.timer .dial .tk { stroke:#3a0f17; }
+  html.timer .dial .num { fill:#3a0f17; }
+  html.timer .dial .mtxt { fill:#7a4a52; }
+  html.timer .dial .hand { stroke:#5a0c16; stroke-width:2; }
+  html.timer .dial .hub { fill:#5a0c16; }
+  html.timer .panel.on .dial .hand { stroke:#9b1c2c; }
+  html.timer .panel.on .dial .hub { fill:#9b1c2c; }
+  html.timer .panel.on .dial .face { stroke:var(--acc); }
+  html.timer body > .curve, html.timer body > .db { visibility:hidden; }
+  html.timer .digits { cursor:pointer; padding:2px 14px; border-bottom:1px dashed var(--line); }
+  .chips { display:flex; flex-wrap:wrap; gap:8px; margin:14px 0 4px; }
+  .chips button { flex:0 0 auto; padding:12px 16px; font-size:17px; }
+  .trow { display:flex; gap:10px; margin-bottom:8px; }
+  .trow label { flex:1; margin:8px 0 0; }
+
   /* Unterfenster */
   .dlg { position:fixed; inset:0; background:rgba(3,10,28,.78); display:none; align-items:flex-end; justify-content:center; z-index:10; }
   .dlg.open { display:flex; }
@@ -115,7 +139,8 @@
 
   <div class="row">
     <button class="main" id="go">Start</button>
-    <button id="reset">Zurücksetzen</button>
+    <button id="reset">Reset</button>
+    <button id="mode">Timer</button>
     <button class="gear" id="gear" aria-label="Einstellungen">⚙</button>
   </div>
 
@@ -126,11 +151,16 @@
     <div class="err" id="err2"></div>
     <div class="dscroll">
 
-      <div class="sec">Zeitvorgaben (Zeiger 1–3)</div>
+      <div class="sec">Kaffeeuhr: Zeitvorgaben (Zeiger 1–3)</div>
       <div class="hint">Sekunden, 0 bis 30. Die Zeiger erscheinen für das gerade erkannte Gerät.</div>
       <div class="prow"><b style="color:#6b0f1a">1</b><label>Mühle<input type="number" inputmode="decimal" step="0.5" min="0" max="30" id="pm0"></label><label>Kaffeemaschine<input type="number" inputmode="decimal" step="0.5" min="0" max="30" id="pc0"></label></div>
       <div class="prow"><b style="color:#962132">2</b><label>Mühle<input type="number" inputmode="decimal" step="0.5" min="0" max="30" id="pm1"></label><label>Kaffeemaschine<input type="number" inputmode="decimal" step="0.5" min="0" max="30" id="pc1"></label></div>
       <div class="prow"><b style="color:#c2414f">3</b><label>Mühle<input type="number" inputmode="decimal" step="0.5" min="0" max="30" id="pm2"></label><label>Kaffeemaschine<input type="number" inputmode="decimal" step="0.5" min="0" max="30" id="pc2"></label></div>
+
+      <div class="sec">Timer-Vorgaben</div>
+      <div class="hint">Minuten, 0,1 bis 120 (4,5 = 4:30). Sie erscheinen beim Antippen der Zeit im Timer.</div>
+      <div class="prow"><label>1<input type="number" inputmode="decimal" step="any" min="0.1" max="120" id="tp0"></label><label>2<input type="number" inputmode="decimal" step="any" min="0.1" max="120" id="tp1"></label><label>3<input type="number" inputmode="decimal" step="any" min="0.1" max="120" id="tp2"></label></div>
+      <div class="prow"><label>4<input type="number" inputmode="decimal" step="any" min="0.1" max="120" id="tp3"></label><label>5<input type="number" inputmode="decimal" step="any" min="0.1" max="120" id="tp4"></label><label>6<input type="number" inputmode="decimal" step="any" min="0.1" max="120" id="tp5"></label></div>
 
       <div class="sec">Anlernen</div>
       <ol>
@@ -157,6 +187,13 @@
     </div>
   </div></div>
 
+<div class="dlg" id="tdlg"><div class="card">
+    <div class="dhead"><span>Timer-Zeit</span><button id="tclose">Schließen</button></div>
+    <div class="chips" id="chips"></div>
+    <div class="trow"><label>Minuten<input type="number" inputmode="numeric" min="0" max="120" id="tmin"></label><label>Sekunden<input type="number" inputmode="numeric" min="0" max="59" id="tsec"></label></div>
+    <div class="row"><button class="main" id="tok">Übernehmen</button></div>
+  </div></div>
+
 <script>
 (() => {
   'use strict';
@@ -174,12 +211,14 @@
   const idx = k => k === 'mill' ? 0 : 1;
 
   // pre[i] = [Zeitvorgabe Mühle, Zeitvorgabe Maschine] in Sekunden (0–30)
-  let cfg = { thr:-35, hold:8, tol:8, conf:15, sd:5, view:'analog', pre:[[8, 25], [10, 27], [12, 30]] };
+  let cfg = { thr:-35, hold:8, tol:8, conf:15, sd:5, view:'analog', pre:[[8, 25], [10, 27], [12, 30]], tpre:[3, 5, 10, 15, 30, 60], tlast:300 };
   let prof = { mill:null, mach:null };
   try { const c = JSON.parse(localStorage.getItem('espresso-cfg') || '{}');
     ['thr', 'hold', 'tol', 'conf', 'sd'].forEach(k => { if (typeof c[k] === 'number') cfg[k] = c[k]; });
     if (Array.isArray(c.pre) && c.pre.length === 3 && c.pre.every(p => Array.isArray(p) && p.length === 2 && p.every(x => typeof x === 'number' && x >= 0 && x <= SCALE)))
       cfg.pre = c.pre;
+    if (Array.isArray(c.tpre) && c.tpre.length === 6 && c.tpre.every(x => typeof x === 'number' && x >= 0.1 && x <= 120)) cfg.tpre = c.tpre;
+    if (typeof c.tlast === 'number' && c.tlast >= 1 && c.tlast <= 7200) cfg.tlast = Math.round(c.tlast);
   } catch(e){}
   try { const p = JSON.parse(localStorage.getItem('espresso-prof') || 'null');
         if (p) KEYS.forEach(k => { if (Array.isArray(p[k]) && p[k].length === NB) prof[k] = p[k]; }); } catch(e){}
@@ -192,6 +231,10 @@
   let lastRes = { mill:0, mach:0 }, history = [];
   let calib=null, training=null, sm=null, prevGate=false;
   let cand=null;                                   // Prüfphase: {k, start, last, n, miss, sum, sum2, shown}
+
+  let mode = 'coffee';                              // 'coffee' | 'timer'
+  const T = { set:cfg.tlast, left:cfg.tlast, running:false, end:0, ringing:false };
+  let rctx = null, ringBuf = null, ringSrc = null, ringStopT = 0, dialKey = '';
 
   const fmt = s => {
     const t = Math.floor(s*10 + 1e-6);
@@ -249,20 +292,140 @@
     $('soll').textContent = cur ? 'Soll ' + cfg.pre.map(p => fmt(p[idx(cur)])).join(' · ') + ' s' : '';
   }
   function show(s) {
+    if (mode !== 'coffee') return;
     $('digits').textContent = fmt(s);
     $('h').setAttribute('transform', 'rotate(' + ((s % SCALE) * (360 / SCALE)).toFixed(2) + ' 100 100)');
     $('m').textContent = s >= SCALE ? '+' + Math.floor(s / SCALE) * SCALE + ' s' : '';
   }
 
+  // ---------- Timer ----------
+  const TSCALES = [10, 30, 60, 120];                 // Minuten pro Umlauf
+  const scaleOf = sec => TSCALES.find(m => sec <= m * 60) || 120;
+  const LSTEP = { 10:1, 30:5, 60:5, 120:10 }, TPL = { 10:6, 30:10, 60:5, 120:5 }, MEDS = { 10:3, 30:5, 60:0, 120:0 };
+  const pad2 = n => (n < 10 ? '0' : '') + n;
+  const tfmt = sec => { sec = Math.max(0, Math.round(sec)); const h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60), r = sec % 60;
+    return h ? h + ':' + pad2(m) + ':' + pad2(r) : m + ':' + pad2(r); };
+  const tleft = () => T.running ? Math.max(0, (T.end - Date.now()) / 1000) : T.left;
+
+  function timerDialSvg(sm) {
+    let s = '<circle class="face" cx="100" cy="100" r="88"/><path class="wedge" id="wd" d=""/>';
+    for (let i = 0; i < 60; i++) {                   // 60 Marken je Umlauf
+      const maj = i % TPL[sm] === 0, med = !maj && MEDS[sm] && i % MEDS[sm] === 0, len = maj ? 12 : med ? 7 : 4;
+      s += '<line class="tk' + (maj ? ' maj' : med ? ' med' : '') + '" x1="100" y1="16" x2="100" y2="' + (16 + len) +
+           '" transform="rotate(' + (i * 6) + ' 100 100)"/>';
+    }
+    const fs = sm >= 60 ? 12 : sm === 10 ? 14 : 16;
+    for (let n = LSTEP[sm]; n <= sm; n += LSTEP[sm]) {
+      const a = n * (360 / sm) * Math.PI / 180;
+      s += '<text class="num" style="font-size:' + fs + 'px" x="' + (100 + 60 * Math.sin(a)).toFixed(1) + '" y="' +
+           (100 - 60 * Math.cos(a) + fs * 0.34).toFixed(1) + '">' + n + '</text>';
+    }
+    s += '<text class="mtxt" id="m" x="100" y="138">min</text>';
+    s += '<g id="h" transform="rotate(0 100 100)"><line class="hand" x1="100" y1="114" x2="100" y2="20"/><circle class="hub" cx="100" cy="100" r="5"/></g>';
+    return s;
+  }
+  function wedge(a) {                                // Sektor von oben im Uhrzeigersinn bis Winkel a
+    if (a <= 0.05) return '';
+    if (a >= 359.95) return 'M100 14 A86 86 0 1 1 100 186 A86 86 0 1 1 100 14 Z';
+    const r = a * Math.PI / 180;
+    return 'M100 100 L100 14 A86 86 0 ' + (a > 180 ? 1 : 0) + ' 1 ' + (100 + 86 * Math.sin(r)).toFixed(2) + ' ' + (100 - 86 * Math.cos(r)).toFixed(2) + ' Z';
+  }
+  function tshow() {
+    const left = tleft(), S = scaleOf(T.set) * 60, a = Math.min(360, left / S * 360);
+    $('digits').textContent = tfmt(Math.ceil(left - 1e-6));
+    $('h').setAttribute('transform', 'rotate(' + (a % 360).toFixed(2) + ' 100 100)');
+    $('wd').setAttribute('d', wedge(a));
+  }
+  function ensureDial() {
+    const key = mode === 'timer' ? 'T' + scaleOf(T.set) : 'C';
+    if (key === dialKey) return;
+    dialKey = key;
+    $('dial').innerHTML = mode === 'timer' ? timerDialSvg(scaleOf(T.set)) : dialSvg();
+    if (mode !== 'timer') show(runKey !== null ? (performance.now() - t0) / 1000 : cur ? lastRes[cur] : 0);
+  }
+
+  // Klingelton: altes Bakelit-Telefon, zwei Glocken, schnell abwechselnd angeschlagen (synthetisiert)
+  function makeRing(rate) {
+    const ringLen = 1.8, n = Math.round(3.4 * rate), out = new Float32Array(n);
+    let seed = 12345; const rnd = () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296;
+    const F = [1180, 1410], R = [1, 2.0, 2.76, 5.4], A = [1, .5, .45, .18], D = [.1, .06, .04, .022];
+    for (let t0 = 0, i = 0; t0 < ringLen; t0 += (1 / 17) * (0.92 + 0.16 * rnd()), i++) {
+      const f = F[i & 1], amp = 0.8 + 0.4 * rnd(), s0 = Math.round(t0 * rate), len = Math.min(n - s0, Math.round(0.35 * rate));
+      for (let k = 0; k < len; k++) {
+        const t = k / rate; let v = 0;
+        for (let q = 0; q < 4; q++) v += A[q] * Math.exp(-t / D[q]) * Math.sin(2 * Math.PI * f * R[q] * t);
+        if (t < 0.002) v += (rnd() * 2 - 1) * 1.2 * (1 - t / 0.002);          // Klöppel-Klick
+        out[s0 + k] += amp * v;
+      }
+    }
+    let pk = 0; for (let i = 0; i < n; i++) pk = Math.max(pk, Math.abs(out[i]));
+    for (let i = 0; i < n; i++) out[i] *= 0.85 / pk;
+    return out;
+  }
+  function ensureAudio() {
+    try {
+      if (!rctx) rctx = new (window.AudioContext || window.webkitAudioContext)();
+      if (rctx.state === 'suspended') rctx.resume();
+    } catch(e){}
+  }
+  function startRing() {
+    try {
+      ensureAudio();
+      if (!ringBuf) { ringBuf = rctx.createBuffer(1, Math.round(3.4 * rctx.sampleRate), rctx.sampleRate); ringBuf.copyToChannel(makeRing(rctx.sampleRate), 0); }
+      ringSrc = rctx.createBufferSource(); ringSrc.buffer = ringBuf; ringSrc.loop = true; ringSrc.connect(rctx.destination); ringSrc.start();
+    } catch(e){}
+    clearTimeout(ringStopT); ringStopT = setTimeout(() => { stopRing(); T.left = T.set; ui(); }, 180000);
+  }
+  function stopRing() {
+    clearTimeout(ringStopT); T.ringing = false;
+    try { if (ringSrc) ringSrc.stop(); } catch(e){}
+    ringSrc = null;
+  }
+  function finishTimer() {
+    T.running = false; T.left = 0; T.ringing = true; startRing();
+    if (mode === 'coffee' && runKey === null) mode = 'timer';
+    ui();
+  }
+  function setTime(sec) {
+    sec = Math.max(1, Math.min(7200, Math.round(sec)));
+    stopRing(); T.set = sec; T.left = sec; T.running = false; cfg.tlast = sec; saveCfg(); ui();
+  }
+  function timerGo() {
+    if (T.ringing) { stopRing(); T.left = T.set; }
+    else if (T.running) { T.left = tleft(); T.running = false; }
+    else { ensureAudio(); if (T.left <= 0) T.left = T.set; T.end = Date.now() + T.left * 1000; T.running = true; }
+    ui();
+  }
+  function timerReset() { stopRing(); T.running = false; T.left = T.set; ui(); }
+  setInterval(() => { if (!T.running) return; if (tleft() <= 0) finishTimer(); else if (mode === 'timer') tshow(); }, 100);
+
   // ---------- Oberfläche ----------
   function ui() {
-    $('panel').classList.toggle('on', runKey !== null);
-    const guess = (runKey === null && cand && cand.shown) ? cand.k : null;     // Klang wird gerade geprüft (nur Status, keine Überschrift)
-    $('lbl').textContent = cur ? NAME[cur] : '';
-    $('lbl').classList.toggle('unk', !cur);
+    document.documentElement.classList.toggle('timer', mode === 'timer');
+    ensureDial();
+    if (mode === 'timer') {
+      $('panel').classList.toggle('on', T.running);
+      $('lbl').textContent = T.ringing ? 'Abgelaufen' : 'Timer';
+      $('lbl').classList.remove('unk'); $('lbl').classList.toggle('ring', T.ringing);
+      $('status').innerHTML = '';
+      $('go').textContent = T.ringing ? 'Stopp' : T.running ? 'Pause' : (T.left > 0 && T.left < T.set ? 'Weiter' : 'Start');
+      $('hist').innerHTML = 'Eingestellt <b>' + tfmt(T.set) + '</b> · Zeit antippen';
+      $('soll').textContent = '';
+      tshow();
+    } else {
+      $('panel').classList.toggle('on', runKey !== null);
+      $('lbl').classList.remove('ring');
+      $('lbl').textContent = cur ? NAME[cur] : '';
+      $('lbl').classList.toggle('unk', !cur);
+      $('status').innerHTML = listening ? '<b>Lausche</b>' : '';
+      $('go').textContent = listening ? 'Stopp' : 'Start';
+      $('hist').innerHTML = history.slice(0, 6).map((h, i) =>
+        (i ? '' : '<b>') + SHORT[h.k] + ' ' + fmt(h.t) + (i ? '' : '</b>')).join(' · ');
+      renderTargets();
+    }
     document.body.classList.add('analog');
-    $('status').innerHTML = listening ? '<b>Lausche</b>' : '';
-    $('go').textContent = listening ? 'Stopp' : 'Start';
+    $('mode').textContent = mode === 'timer' ? 'Kaffee' : 'Timer';
+    $('mode').classList.toggle('alert', T.ringing && mode !== 'timer');
     $('thrVal').textContent = cfg.thr + ' dB';
     $('holdVal').textContent = (cfg.hold/10).toFixed(1) + ' s';
     $('tolVal').textContent = cfg.tol.toFixed(1) + ' dB';
@@ -272,26 +435,37 @@
     $('sdVal').textContent = cfg.sd.toFixed(1) + ' dB';
     drawCurve($('curve')); drawCurve($('curve2'));
     $('prof').innerHTML = KEYS.map(k => NAME[k] + ': ' + (prof[k] ? '<b>angelernt ✓</b>' : 'nicht angelernt')).join(' · ');
-    $('hist').innerHTML = history.slice(0, 6).map((h, i) =>
-      (i ? '' : '<b>') + SHORT[h.k] + ' ' + fmt(h.t) + (i ? '' : '</b>')).join(' · ');
-    renderTargets();
   }
   function syncInputs() {
     for (let i = 0; i < 3; i++) { $('pm' + i).value = cfg.pre[i][0]; $('pc' + i).value = cfg.pre[i][1]; }
+    for (let i = 0; i < 6; i++) $('tp' + i).value = cfg.tpre[i];
   }
 
   // Unterfenster (Zurück-Taste schließt es)
-  let pushed = false;
-  function openDlg() {
-    syncInputs();
-    $('dlg').classList.add('open');
+  let pushed = false, sheetOpen = null;
+  function openSheet(id) {
+    $(id).classList.add('open'); sheetOpen = id;
     try { history.pushState({ dlg:1 }, ''); pushed = true; } catch(e) { pushed = false; }
   }
-  function closeDlg() {
+  function closeSheet() {
     if (pushed) { pushed = false; try { history.back(); return; } catch(e){} }
-    $('dlg').classList.remove('open');
+    if (sheetOpen) $(sheetOpen).classList.remove('open');
+    sheetOpen = null;
   }
-  window.addEventListener('popstate', () => { pushed = false; $('dlg').classList.remove('open'); });
+  window.addEventListener('popstate', () => { pushed = false; if (sheetOpen) $(sheetOpen).classList.remove('open'); sheetOpen = null; });
+  const openDlg = () => { syncInputs(); openSheet('dlg'); };
+  const closeDlg = closeSheet;
+  function openTime() {
+    $('tmin').value = Math.floor(T.set / 60); $('tsec').value = T.set % 60;
+    $('chips').innerHTML = '';
+    cfg.tpre.forEach(p => {
+      const sec = Math.round(p * 60), b = document.createElement('button');
+      b.textContent = tfmt(sec); if (sec === T.set) b.className = 'sel';
+      b.onclick = () => { setTime(sec); closeSheet(); };
+      $('chips').appendChild(b);
+    });
+    openSheet('tdlg');
+  }
 
   // ---------- Klanganalyse ----------
   function makeBands() {
@@ -413,7 +587,7 @@
 
     // Klang zuordnen
     let ds = {}, best = null;
-    if (gate) KEYS.forEach(k => { if (prof[k]) {
+    if (gate && !(T.ringing && runKey === null)) KEYS.forEach(k => { if (prof[k]) {
       ds[k] = dist(sm, prof[k]);
       if (best === null || ds[k] < ds[best]) best = k; } });
     setDb(Math.round(db) + ' dB', !gate ? Math.round(db) + ' dB' :
@@ -466,10 +640,23 @@
   }
 
   // ---------- Bedienung ----------
-  $('go').onclick = () => listening ? stop() : start();
-  $('reset').onclick = () => { lastRes = { mill:0, mach:0 }; history = []; runKey = null; cur = null;
+  $('go').onclick = () => mode === 'timer' ? timerGo() : listening ? stop() : start();
+  $('reset').onclick = () => { if (mode === 'timer') { timerReset(); return; } lastRes = { mill:0, mach:0 }; history = []; runKey = null; cur = null;
     aboveKey = null; aboveSince = null; show(0); ui(); };
   $('gear').onclick = openDlg;
+  $('mode').onclick = () => { mode = mode === 'timer' ? 'coffee' : 'timer'; ui(); };
+  $('digits').onclick = () => { if (mode === 'timer') openTime(); };
+  $('tclose').onclick = closeSheet;
+  $('tdlg').addEventListener('click', e => { if (e.target === $('tdlg')) closeSheet(); });
+  $('tok').onclick = () => {
+    const sec = (parseInt($('tmin').value, 10) || 0) * 60 + (parseInt($('tsec').value, 10) || 0);
+    if (sec < 1) return;
+    setTime(sec); closeSheet();
+  };
+  for (let i = 0; i < 6; i++) $('tp' + i).addEventListener('input', e => {
+    const v = parseFloat(e.target.value.replace(',', '.'));
+    if (isFinite(v) && v >= 0.1 && v <= 120) { cfg.tpre[i] = v; saveCfg(); }
+  });
   $('dclose').onclick = closeDlg;
   $('dlg').addEventListener('click', e => { if (e.target === $('dlg')) closeDlg(); });
   for (let i = 0; i < 3; i++) [['pm', 0], ['pc', 1]].forEach(([id, j]) => {
@@ -522,9 +709,7 @@
     if (ctx && ctx.state === 'suspended') ctx.resume();
   });
 
-  $('dial').innerHTML = dialSvg();
   try { const v = new URLSearchParams(location.search).get('v'); if (v) $('ver').textContent = 'Version ' + v; } catch(e){}
-  show(0);
   ui();
   if (!haveProf()) openDlg();
   start();                                           // Lauschen sofort beim Start der App
