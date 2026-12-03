@@ -19,6 +19,9 @@ import android.os.PowerManager;
 // Läuft als Vordergrunddienst, damit der Ton auch bei gesperrtem Bildschirm zuverlässig kommt.
 public class AlarmService extends Service {
     static final String CHANNEL = "timer_alarm2";
+    static final String CHANNEL_RUN = "timer_run";
+    private boolean ringing = false;
+    private long end = 0;
     private MediaPlayer mp;
     private PowerManager.WakeLock wl;
     private final Handler h = new Handler(Looper.getMainLooper());
@@ -29,7 +32,12 @@ public class AlarmService extends Service {
     @Override
     @SuppressWarnings("deprecation")
     public int onStartCommand(Intent intent, int flags, int startId) {
-        if (intent != null && "stop".equals(intent.getAction())) { stopSelf(); return START_NOT_STICKY; }
+        String act = intent == null ? "ring" : String.valueOf(intent.getAction());
+        if (act.equals("stop")) { stopSelf(); return START_NOT_STICKY; }
+        if (act.equals("quiet")) { if (ringing || end == 0) stopSelf(); return START_NOT_STICKY; }
+        if (act.equals("run")) { runMode(intent.getLongExtra("end", 0)); return START_NOT_STICKY; }
+        if (ringing) return START_NOT_STICKY;
+        ringing = true;
         NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
         Intent open = new Intent(this, MainActivity.class)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP)
@@ -75,6 +83,45 @@ public class AlarmService extends Service {
         }
         h.postDelayed(this::stopSelf, 180000);
         return START_NOT_STICKY;
+    }
+
+    // Timer läuft: Dauerbenachrichtigung mit Countdown in der Statuszeile; hält die App am Leben
+    @SuppressWarnings("deprecation")
+    private void runMode(long endMs) {
+        end = endMs;
+        NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+        PendingIntent pi = PendingIntent.getActivity(this, 4,
+                new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP),
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        Notification.Builder b;
+        if (Build.VERSION.SDK_INT >= 26) {
+            NotificationChannel ch = new NotificationChannel(CHANNEL_RUN, "Timer läuft", NotificationManager.IMPORTANCE_LOW);
+            ch.setSound(null, null);
+            nm.createNotificationChannel(ch);
+            b = new Notification.Builder(this, CHANNEL_RUN);
+        } else {
+            b = new Notification.Builder(this);
+        }
+        b.setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+                .setContentTitle("Timer läuft")
+                .setContentText("Zum Öffnen antippen")
+                .setWhen(endMs).setShowWhen(true).setUsesChronometer(true)
+                .setOngoing(true).setContentIntent(pi);
+        if (Build.VERSION.SDK_INT >= 24) b.setChronometerCountDown(true);
+        Notification n = b.build();
+        try {
+            if (Build.VERSION.SDK_INT >= 29) startForeground(AlarmReceiver.NOTIF_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
+            else startForeground(AlarmReceiver.NOTIF_ID, n);
+        } catch (Exception e) {
+            nm.notify(AlarmReceiver.NOTIF_ID, n);
+        }
+        // Zusätzlich zum Systemwecker: selbst klingeln, falls die App nicht im Vordergrund ist
+        h.removeCallbacksAndMessages(null);
+        h.postDelayed(() -> {
+            if (!MainActivity.visible && !ringing) {
+                try { startService(new Intent(this, AlarmService.class)); } catch (Exception ignored) { }
+            }
+        }, Math.max(0, endMs - System.currentTimeMillis()));
     }
 
     @Override

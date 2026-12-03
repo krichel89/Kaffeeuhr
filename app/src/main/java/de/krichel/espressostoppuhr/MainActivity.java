@@ -49,13 +49,18 @@ public class MainActivity extends Activity {
     }
 
     // Brücke zur Seite: Timer-Alarm, der auch bei geschlossenem Bildschirm und im Hintergrund klingelt
-    private class Bridge {
+    public class Bridge {
         @JavascriptInterface
         public void setAlarm(String ms) {
             try {
                 long at = Long.parseLong(ms);
                 AlarmManager am = (AlarmManager) getSystemService(Context.ALARM_SERVICE);
                 am.setAlarmClock(new AlarmManager.AlarmClockInfo(at, showIntent()), alarmIntent());
+            } catch (Exception ignored) {
+            }
+            try {
+                Intent svc = new Intent(MainActivity.this, AlarmService.class).setAction("run").putExtra("end", Long.parseLong(ms));
+                if (Build.VERSION.SDK_INT >= 26) startForegroundService(svc); else startService(svc);
             } catch (Exception ignored) {
             }
             runOnUiThread(() -> askNotifications());
@@ -81,6 +86,7 @@ public class MainActivity extends Activity {
                 am.cancel(alarmIntent());
             } catch (Exception ignored) {
             }
+            try { stopService(new Intent(MainActivity.this, AlarmService.class)); } catch (Exception ignored) { }
         }
     }
 
@@ -111,9 +117,7 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         visible = true;
-        NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
-        stopService(new Intent(this, AlarmService.class));
-        if (nm != null) nm.cancel(AlarmReceiver.NOTIF_ID);   // Alarmton beenden, sobald die App geöffnet ist
+        try { startService(new Intent(this, AlarmService.class).setAction("quiet")); } catch (Exception ignored) { }
     }
 
     @Override
