@@ -14,6 +14,10 @@ import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
 import android.os.PowerManager;
+import android.os.VibrationEffect;
+import android.os.Vibrator;
+import android.content.SharedPreferences;
+import android.net.Uri;
 
 // Spielt den Klingelton selbst (Alarm-Lautstärke) und zeigt eine Benachrichtigung zum Beenden.
 // Läuft als Vordergrunddienst, damit der Ton auch bei gesperrtem Bildschirm zuverlässig kommt.
@@ -75,10 +79,30 @@ public class AlarmService extends Service {
             PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
             wl = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "kaffeeuhr:alarm");
             wl.acquire(190000);
-            mp = MediaPlayer.create(this, R.raw.ring, new AudioAttributes.Builder()
+            AudioAttributes aa = new AudioAttributes.Builder()
                     .setUsage(AudioAttributes.USAGE_ALARM)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build(), 0);
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build();
+            SharedPreferences sp = getSharedPreferences("kaffeeuhr", MODE_PRIVATE);
+            String uri = sp.getString("ring_uri", "");
+            if (!uri.isEmpty()) {
+                try {
+                    mp = new MediaPlayer();
+                    mp.setAudioAttributes(aa);
+                    mp.setDataSource(this, Uri.parse(uri));
+                    mp.prepare();
+                } catch (Exception e) {
+                    try { mp.release(); } catch (Exception ignored) { }
+                    mp = null;
+                }
+            }
+            if (mp == null) mp = MediaPlayer.create(this, R.raw.ring, aa, 0);
             if (mp != null) { mp.setLooping(true); mp.start(); }
+            if (sp.getBoolean("vib", true)) {
+                Vibrator v = (Vibrator) getSystemService(VIBRATOR_SERVICE);
+                long[] pat = {0, 600, 400};
+                if (Build.VERSION.SDK_INT >= 26) v.vibrate(VibrationEffect.createWaveform(pat, 0), aa);
+                else v.vibrate(pat, 0, aa);
+            }
         } catch (Exception ignored) {
         }
         h.postDelayed(this::stopSelf, 180000);
@@ -128,6 +152,7 @@ public class AlarmService extends Service {
     public void onDestroy() {
         h.removeCallbacksAndMessages(null);
         try { if (mp != null) { mp.stop(); mp.release(); } } catch (Exception ignored) { }
+        try { ((Vibrator) getSystemService(VIBRATOR_SERVICE)).cancel(); } catch (Exception ignored) { }
         try { if (wl != null && wl.isHeld()) wl.release(); } catch (Exception ignored) { }
         super.onDestroy();
     }

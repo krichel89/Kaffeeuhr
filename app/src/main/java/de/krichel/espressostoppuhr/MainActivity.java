@@ -9,6 +9,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.view.WindowManager;
@@ -27,6 +28,7 @@ public class MainActivity extends Activity {
 
     private static final int REQ_AUDIO = 1;
     private static final int REQ_NOTIF = 2;
+    private static final int REQ_RING = 3;
     static volatile boolean visible = false;   // App ist im Vordergrund: dann klingelt die Seite selbst
     private boolean askedNotif = false;
     private WebView web;
@@ -67,6 +69,58 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
+        public void pickRing() {
+            runOnUiThread(() -> {
+                try {
+                    String cur = getSharedPreferences("kaffeeuhr", MODE_PRIVATE).getString("ring_uri", "");
+                    Intent i = new Intent(android.media.RingtoneManager.ACTION_RINGTONE_PICKER)
+                            .putExtra(android.media.RingtoneManager.EXTRA_RINGTONE_TYPE,
+                                    android.media.RingtoneManager.TYPE_ALARM | android.media.RingtoneManager.TYPE_RINGTONE)
+                            .putExtra(android.media.RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, false)
+                            .putExtra(android.media.RingtoneManager.EXTRA_RINGTONE_TITLE, "Timer-Klingelton");
+                    if (!cur.isEmpty()) i.putExtra(android.media.RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, Uri.parse(cur));
+                    startActivityForResult(i, REQ_RING);
+                } catch (Exception ignored) {
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void resetRing() {
+            getSharedPreferences("kaffeeuhr", MODE_PRIVATE).edit().putString("ring_uri", "").apply();
+        }
+
+        @JavascriptInterface
+        public String getRingName() {
+            try {
+                String u = getSharedPreferences("kaffeeuhr", MODE_PRIVATE).getString("ring_uri", "");
+                if (u.isEmpty()) return "Altes Telefon";
+                return android.media.RingtoneManager.getRingtone(MainActivity.this, Uri.parse(u)).getTitle(MainActivity.this);
+            } catch (Exception e) {
+                return "Altes Telefon";
+            }
+        }
+
+        @JavascriptInterface
+        public void setVibrate(boolean on) {
+            getSharedPreferences("kaffeeuhr", MODE_PRIVATE).edit().putBoolean("vib", on).apply();
+        }
+
+        @JavascriptInterface
+        public void ringNow() {
+            try {
+                Intent svc = new Intent(MainActivity.this, AlarmService.class);
+                if (Build.VERSION.SDK_INT >= 26) startForegroundService(svc); else startService(svc);
+            } catch (Exception ignored) {
+            }
+        }
+
+        @JavascriptInterface
+        public void ringStop() {
+            try { stopService(new Intent(MainActivity.this, AlarmService.class)); } catch (Exception ignored) { }
+        }
+
+        @JavascriptInterface
         public void setBars(String hex) {
             try {
                 final int c = Color.parseColor(hex);
@@ -104,6 +158,16 @@ public class MainActivity extends Activity {
         if (i != null && i.getBooleanExtra("alarm", false)) {
             getWindow().addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED
                     | WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON);
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int code, int result, Intent data) {
+        super.onActivityResult(code, result, data);
+        if (code == REQ_RING && result == RESULT_OK && data != null) {
+            Uri u = data.getParcelableExtra(android.media.RingtoneManager.EXTRA_RINGTONE_PICKED_URI);
+            if (u != null) getSharedPreferences("kaffeeuhr", MODE_PRIVATE).edit().putString("ring_uri", u.toString()).apply();
+            if (web != null) web.evaluateJavascript("window.ringChanged&&ringChanged()", null);
         }
     }
 

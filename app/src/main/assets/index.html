@@ -165,6 +165,11 @@
       <div class="prow"><label>1<input type="number" inputmode="decimal" step="any" min="0.1" max="120" id="tp0"></label><label>2<input type="number" inputmode="decimal" step="any" min="0.1" max="120" id="tp1"></label><label>3<input type="number" inputmode="decimal" step="any" min="0.1" max="120" id="tp2"></label></div>
       <div class="prow"><label>4<input type="number" inputmode="decimal" step="any" min="0.1" max="120" id="tp3"></label><label>5<input type="number" inputmode="decimal" step="any" min="0.1" max="120" id="tp4"></label><label>6<input type="number" inputmode="decimal" step="any" min="0.1" max="120" id="tp5"></label></div>
 
+      <div class="sec">Klingelton</div>
+      <div class="prow"><label style="flex-direction:row;gap:8px;align-items:center"><input type="checkbox" id="vib"> Vibration</label></div>
+      <div class="row" id="ringrow" style="display:none"><button id="ringpick">Ton wählen</button><button id="ringdef">Altes Telefon</button></div>
+      <div class="hint" id="ringname"></div>
+
       <div class="sec">Anlernen</div>
       <ol>
         <li>„Schwelle automatisch“: Alles aus, 2 s Hintergrundgeräusch messen.</li>
@@ -214,7 +219,7 @@
   const idx = k => k === 'mill' ? 0 : 1;
 
   // pre[i] = [Zeitvorgabe Mühle, Zeitvorgabe Maschine] in Sekunden (0–30)
-  let cfg = { thr:-35, hold:8, tol:8, conf:15, sd:5, view:'analog', pre:[[8, 25], [10, 27], [12, 30]], tpre:[3, 5, 10, 15, 30, 60], tlast:300 };
+  let cfg = { thr:-35, hold:8, tol:8, conf:15, sd:5, view:'analog', pre:[[8, 25], [10, 27], [12, 30]], tpre:[3, 5, 10, 15, 30, 60], tlast:300, vib:true };
   let prof = { mill:null, mach:null };
   try { const c = JSON.parse(localStorage.getItem('espresso-cfg') || '{}');
     ['thr', 'hold', 'tol', 'conf', 'sd'].forEach(k => { if (typeof c[k] === 'number') cfg[k] = c[k]; });
@@ -354,6 +359,12 @@
 
   // Brücke zur Android-App: Alarm, der auch im Hintergrund / bei gesperrtem Bildschirm klingelt
   const BR = window.KaffeeBridge || null;
+  window.ringChanged = () => { try { $('ringname').textContent = 'Ton: ' + BR.getRingName(); } catch(e){} };
+  if (BR) { try { $('ringrow').style.display = ''; BR.setVibrate(!!cfg.vib); ringChanged(); } catch(e){} }
+  $('ringpick').onclick = () => { try { BR.pickRing(); } catch(e){} };
+  $('ringdef').onclick = () => { try { BR.resetRing(); ringChanged(); } catch(e){} };
+  $('vib').checked = !!cfg.vib;
+  $('vib').onchange = () => { cfg.vib = $('vib').checked; saveCfg(); try { if (BR) BR.setVibrate(cfg.vib); } catch(e){} };
   const alarmSet = ms => { try { if (BR) BR.setAlarm(String(Math.round(ms))); } catch(e){} };
   const alarmOff = () => { try { if (BR) BR.cancelAlarm(); } catch(e){} };
 
@@ -382,7 +393,9 @@
     } catch(e){}
   }
   function startRing() {
-    try {
+    if (BR && BR.ringNow) { try { BR.ringNow(); } catch(e){} }
+    else try {
+      if (cfg.vib && navigator.vibrate) navigator.vibrate([600, 400, 600, 400, 600, 400, 600, 400, 600]);
       ensureAudio();
       if (!ringBuf) { ringBuf = rctx.createBuffer(1, Math.round(3.4 * rctx.sampleRate), rctx.sampleRate); ringBuf.copyToChannel(makeRing(rctx.sampleRate), 0); }
       ringSrc = rctx.createBufferSource(); ringSrc.buffer = ringBuf; ringSrc.loop = true; ringSrc.connect(rctx.destination); ringSrc.start();
@@ -393,6 +406,7 @@
     clearTimeout(ringStopT); T.ringing = false;
     try { if (ringSrc) ringSrc.stop(); } catch(e){}
     ringSrc = null;
+    try { if (BR && BR.ringStop) BR.ringStop(); else if (navigator.vibrate) navigator.vibrate(0); } catch(e){}
   }
   function finishTimer() {
     const late = Date.now() - T.end > 5000;                      // lange her (App war weg): nicht mehr klingeln
