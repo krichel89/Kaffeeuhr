@@ -372,18 +372,18 @@
   function makeRing(rate) {
     const ringLen = 1.8, n = Math.round(3.4 * rate), out = new Float32Array(n);
     let seed = 12345; const rnd = () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296;
-    const F = [1180, 1410], R = [1, 2.0, 2.76, 5.4], A = [1, .5, .45, .18], D = [.1, .06, .04, .022];
-    for (let t0 = 0, i = 0; t0 < ringLen; t0 += (1 / 17) * (0.92 + 0.16 * rnd()), i++) {
-      const f = F[i & 1], amp = 0.8 + 0.4 * rnd(), s0 = Math.round(t0 * rate), len = Math.min(n - s0, Math.round(0.35 * rate));
+    const F = [1180, 1410], R = [1, 2.0, 2.76], A = [1, .35, .15], D = [.11, .06, .035];
+    for (let t0 = 0, i = 0; t0 < ringLen; t0 += (1 / 17) * (0.94 + 0.12 * rnd()), i++) {
+      const f = F[i & 1], amp = 0.85 + 0.3 * rnd(), s0 = Math.round(t0 * rate), len = Math.min(n - s0, Math.round(0.3 * rate));
       for (let k = 0; k < len; k++) {
         const t = k / rate; let v = 0;
-        for (let q = 0; q < 4; q++) v += A[q] * Math.exp(-t / D[q]) * Math.sin(2 * Math.PI * f * R[q] * t);
-        if (t < 0.002) v += (rnd() * 2 - 1) * 1.2 * (1 - t / 0.002);          // Klöppel-Klick
+        for (let q = 0; q < 3; q++) v += A[q] * Math.exp(-t / D[q]) * Math.sin(2 * Math.PI * f * R[q] * t);
+        v *= Math.min(1, t / 0.0015);                                      // weicher Anschlag, kein Knacken
         out[s0 + k] += amp * v;
       }
     }
-    let pk = 0; for (let i = 0; i < n; i++) pk = Math.max(pk, Math.abs(out[i]));
-    for (let i = 0; i < n; i++) out[i] *= 0.85 / pk;
+    for (let i = 0; i < n; i++) out[i] = Math.tanh(out[i] * 0.9) * 0.62;   // sanfte Begrenzung statt Übersteuern
+    const fade = Math.round(0.01 * rate); for (let i = 0; i < fade; i++) out[n - 1 - i] *= i / fade;
     return out;
   }
   function ensureAudio() {
