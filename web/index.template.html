@@ -86,6 +86,8 @@
   html.timer .dial .mtxt { fill:#7a4a52; }
   html.timer .dial .hand { stroke:#5a0c16; stroke-width:2; }
   html.timer .dial .hub { fill:#5a0c16; }
+  .dial .shand { stroke:#b3202f; stroke-width:.9; stroke-linecap:round; }
+  .dial .shub { fill:#b3202f; }
   html.timer .panel.on .dial .hand { stroke:#9b1c2c; }
   html.timer .panel.on .dial .hub { fill:#9b1c2c; }
   html.timer .panel.on .dial .face { stroke:var(--acc); }
@@ -233,7 +235,7 @@
   let cand=null;                                   // Prüfphase: {k, start, last, n, miss, sum, sum2, shown}
 
   let mode = 'coffee';                              // 'coffee' | 'timer'
-  const T = { set:cfg.tlast, left:cfg.tlast, running:false, end:0, ringing:false };
+  const T = { set:cfg.tlast, left:cfg.tlast, running:false, end:0, ringing:false, expired:false };
   let rctx = null, ringBuf = null, ringSrc = null, ringStopT = 0, dialKey = '';
 
   const fmt = s => {
@@ -321,6 +323,7 @@
            (100 - 60 * Math.cos(a) + fs * 0.34).toFixed(1) + '">' + n + '</text>';
     }
     s += '<text class="mtxt" id="m" x="100" y="138">min</text>';
+    s += '<g id="sh" transform="rotate(0 100 100)"><line class="shand" x1="100" y1="124" x2="100" y2="16"/><circle class="shub" cx="100" cy="100" r="3"/></g>';
     s += '<g id="h" transform="rotate(0 100 100)"><line class="hand" x1="100" y1="114" x2="100" y2="20"/><circle class="hub" cx="100" cy="100" r="5"/></g>';
     return s;
   }
@@ -335,6 +338,8 @@
     $('digits').textContent = tfmt(Math.ceil(left - 1e-6));
     $('h').setAttribute('transform', 'rotate(' + (a % 360).toFixed(2) + ' 100 100)');
     $('wd').setAttribute('d', wedge(a));
+    const el = Math.max(0, T.set - left);                       // Sekundenzeiger: ein Umlauf je 60 s, läuft mit der Zeit im Uhrzeigersinn
+    $('sh').setAttribute('transform', 'rotate(' + ((el % 60) * 6).toFixed(2) + ' 100 100)');
   }
   function ensureDial() {
     const key = mode === 'timer' ? 'T' + scaleOf(T.set) : 'C';
@@ -343,6 +348,11 @@
     $('dial').innerHTML = mode === 'timer' ? timerDialSvg(scaleOf(T.set)) : dialSvg();
     if (mode !== 'timer') show(runKey !== null ? (performance.now() - t0) / 1000 : cur ? lastRes[cur] : 0);
   }
+
+  // Brücke zur Android-App: Alarm, der auch im Hintergrund / bei gesperrtem Bildschirm klingelt
+  const BR = window.KaffeeBridge || null;
+  const alarmSet = ms => { try { if (BR) BR.setAlarm(String(Math.round(ms))); } catch(e){} };
+  const alarmOff = () => { try { if (BR) BR.cancelAlarm(); } catch(e){} };
 
   // Klingelton: altes Bakelit-Telefon, zwei Glocken, schnell abwechselnd angeschlagen (synthetisiert)
   function makeRing(rate) {
@@ -382,21 +392,25 @@
     ringSrc = null;
   }
   function finishTimer() {
-    T.running = false; T.left = 0; T.ringing = true; startRing();
+    const late = Date.now() - T.end > 5000;                      // lange her (App war weg): nicht mehr klingeln
+    const bg = BR && document.visibilityState !== 'visible';     // im Hintergrund klingelt die App-Benachrichtigung
+    T.running = false; T.left = 0;
+    if (late || bg) T.expired = true;
+    else { T.ringing = true; alarmOff(); startRing(); }
     if (mode === 'coffee' && runKey === null) mode = 'timer';
     ui();
   }
   function setTime(sec) {
     sec = Math.max(1, Math.min(7200, Math.round(sec)));
-    stopRing(); T.set = sec; T.left = sec; T.running = false; cfg.tlast = sec; saveCfg(); ui();
+    stopRing(); alarmOff(); T.expired = false; T.set = sec; T.left = sec; T.running = false; cfg.tlast = sec; saveCfg(); ui();
   }
   function timerGo() {
     if (T.ringing) { stopRing(); T.left = T.set; }
-    else if (T.running) { T.left = tleft(); T.running = false; }
-    else { ensureAudio(); if (T.left <= 0) T.left = T.set; T.end = Date.now() + T.left * 1000; T.running = true; }
+    else if (T.running) { T.left = tleft(); T.running = false; alarmOff(); }
+    else { ensureAudio(); T.expired = false; if (T.left <= 0) T.left = T.set; T.end = Date.now() + T.left * 1000; T.running = true; alarmSet(T.end); }
     ui();
   }
-  function timerReset() { stopRing(); T.running = false; T.left = T.set; ui(); }
+  function timerReset() { stopRing(); alarmOff(); T.expired = false; T.running = false; T.left = T.set; ui(); }
   setInterval(() => { if (!T.running) return; if (tleft() <= 0) finishTimer(); else if (mode === 'timer') tshow(); }, 100);
 
   // ---------- Oberfläche ----------
@@ -405,7 +419,7 @@
     ensureDial();
     if (mode === 'timer') {
       $('panel').classList.toggle('on', T.running);
-      $('lbl').textContent = T.ringing ? 'Abgelaufen' : 'Timer';
+      $('lbl').textContent = T.ringing || T.expired ? 'Abgelaufen' : 'Timer';
       $('lbl').classList.remove('unk'); $('lbl').classList.toggle('ring', T.ringing);
       $('status').innerHTML = '';
       $('go').textContent = T.ringing ? 'Stopp' : T.running ? 'Pause' : (T.left > 0 && T.left < T.set ? 'Weiter' : 'Start');

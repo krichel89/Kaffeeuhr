@@ -2,10 +2,17 @@ package de.krichel.espressostoppuhr;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.AlarmManager;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.content.Context;
+import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
+import android.os.Build;
 import android.os.Bundle;
 import android.view.WindowManager;
+import android.webkit.JavascriptInterface;
 import android.webkit.PermissionRequest;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
@@ -19,6 +26,9 @@ import androidx.webkit.WebViewAssetLoader;
 public class MainActivity extends Activity {
 
     private static final int REQ_AUDIO = 1;
+    private static final int REQ_NOTIF = 2;
+    static volatile boolean visible = false;   // App ist im Vordergrund: dann klingelt die Seite selbst
+    private boolean askedNotif = false;
     private WebView web;
     private PermissionRequest pending;
     private boolean asking;   // Berechtigungsdialog ist gerade offen
@@ -27,9 +37,81 @@ public class MainActivity extends Activity {
         return checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED;
     }
 
+    private PendingIntent alarmIntent() {
+        return PendingIntent.getBroadcast(this, 1, new Intent(this, AlarmReceiver.class),
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+    }
+
+    private PendingIntent showIntent() {
+        Intent i = new Intent(this, MainActivity.class)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        return PendingIntent.getActivity(this, 3, i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+    }
+
+    // Brücke zur Seite: Timer-Alarm, der auch bei geschlossenem Bildschirm und im Hintergrund klingelt
+    private class Bridge {
+        @JavascriptInterface
+        public void setAlarm(String ms) {
+            try {
+                long at = Long.parseLong(ms);
+                AlarmManager am = (AlarmManager) getSystemService(Context.ALARM_SERVICE);
+                am.setAlarmClock(new AlarmManager.AlarmClockInfo(at, showIntent()), alarmIntent());
+            } catch (Exception ignored) {
+            }
+            runOnUiThread(() -> askNotifications());
+        }
+
+        @JavascriptInterface
+        public void cancelAlarm() {
+            try {
+                AlarmManager am = (AlarmManager) getSystemService(Context.ALARM_SERVICE);
+                am.cancel(alarmIntent());
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
+    private void askNotifications() {
+        if (Build.VERSION.SDK_INT < 33 || askedNotif || asking) return;
+        String perm = "android.permission.POST_NOTIFICATIONS";
+        if (checkSelfPermission(perm) != PackageManager.PERMISSION_GRANTED) {
+            askedNotif = true;
+            requestPermissions(new String[]{perm}, REQ_NOTIF);
+        }
+    }
+
+    // Start über die Alarm-Benachrichtigung: über dem Sperrbildschirm anzeigen
+    private void handleIntent(Intent i) {
+        if (i != null && i.getBooleanExtra("alarm", false)) {
+            getWindow().addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED
+                    | WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON);
+        }
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        handleIntent(intent);
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        visible = true;
+        NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+        if (nm != null) nm.cancel(AlarmReceiver.NOTIF_ID);   // Alarmton beenden, sobald die App geöffnet ist
+    }
+
+    @Override
+    protected void onPause() {
+        visible = false;
+        super.onPause();
+    }
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        handleIntent(getIntent());
         // Bildschirm bleibt an, solange die App offen ist
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
 
@@ -50,6 +132,7 @@ public class MainActivity extends Activity {
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
         s.setMediaPlaybackRequiresUserGesture(false);
+        web.addJavascriptInterface(new Bridge(), "KaffeeBridge");
 
         // Über https://appassets.androidplatform.net ausliefern -> sicherer Kontext (Mikrofon erlaubt)
         final WebViewAssetLoader loader = new WebViewAssetLoader.Builder()
