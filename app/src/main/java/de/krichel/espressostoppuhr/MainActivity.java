@@ -62,6 +62,19 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
+        public void setBars(String hex) {
+            try {
+                final int c = Color.parseColor(hex);
+                runOnUiThread(() -> {
+                    getWindow().setStatusBarColor(c);
+                    getWindow().setNavigationBarColor(c);
+                    if (web != null) web.setBackgroundColor(c);
+                });
+            } catch (Exception ignored) {
+            }
+        }
+
+        @JavascriptInterface
         public void cancelAlarm() {
             try {
                 AlarmManager am = (AlarmManager) getSystemService(Context.ALARM_SERVICE);
@@ -131,6 +144,8 @@ public class MainActivity extends Activity {
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
+        s.setAllowFileAccess(false);
+        s.setAllowContentAccess(false);
         s.setMediaPlaybackRequiresUserGesture(false);
         web.addJavascriptInterface(new Bridge(), "KaffeeBridge");
 
@@ -140,6 +155,12 @@ public class MainActivity extends Activity {
                 .build();
 
         web.setWebViewClient(new WebViewClient() {
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                // nur die eigene Seite laden, keine fremden Adressen (die Seite hat Zugriff auf die Brücke)
+                return !"appassets.androidplatform.net".equals(request.getUrl().getHost());
+            }
+
             @Override
             public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
                 return loader.shouldInterceptRequest(request.getUrl());

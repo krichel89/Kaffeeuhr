@@ -236,7 +236,7 @@
 
   let mode = 'coffee';                              // 'coffee' | 'timer'
   const T = { set:cfg.tlast, left:cfg.tlast, running:false, end:0, ringing:false, expired:false };
-  let rctx = null, ringBuf = null, ringSrc = null, ringStopT = 0, dialKey = '';
+  let rctx = null, ringBuf = null, ringSrc = null, ringStopT = 0, dialKey = '', barKey = '';
 
   const fmt = s => {
     const t = Math.floor(s*10 + 1e-6);
@@ -438,6 +438,7 @@
       renderTargets();
     }
     document.body.classList.add('analog');
+    if (barKey !== mode) { barKey = mode; try { if (BR && BR.setBars) BR.setBars(mode === 'timer' ? '#2A0B10' : '#0A1A3C'); } catch(e){} }
     $('mode').textContent = mode === 'timer' ? 'Kaffee' : 'Timer';
     $('mode').classList.toggle('alert', T.ringing && mode !== 'timer');
     $('thrVal').textContent = cfg.thr + ' dB';
@@ -558,6 +559,9 @@
 
   function loop() {
     if (!listening) return;
+    try { loopBody(); } catch (e) { console.error(e); if (listening) raf = requestAnimationFrame(loop); }
+  }
+  function loopBody() {
     const now = performance.now();
     const db = level();
     pushLevel(db, now); drawCurve($('curve')); if ($('dlg').classList.contains('open')) drawCurve($('curve2'));
@@ -605,7 +609,7 @@
       ds[k] = dist(sm, prof[k]);
       if (best === null || ds[k] < ds[best]) best = k; } });
     setDb(Math.round(db) + ' dB', !gate ? Math.round(db) + ' dB' :
-      Math.round(db) + ' dB · Abstand ' + KEYS.filter(k => prof[k]).map(k => NAME[k] + ' ' + ds[k].toFixed(1)).join(' · '));
+      Math.round(db) + ' dB · Abstand ' + KEYS.filter(k => prof[k]).map(k => NAME[k] + ' ' + (ds[k] === undefined ? '–' : ds[k].toFixed(1))).join(' · '));
 
     if (runKey === null) {
       // Prüfphase: erst wenn der Klang lange genug passt UND gleichmäßig ist, gilt es als Mühle/Maschine.
