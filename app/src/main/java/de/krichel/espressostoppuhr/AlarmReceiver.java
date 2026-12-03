@@ -22,6 +22,13 @@ public class AlarmReceiver extends BroadcastReceiver {
     @SuppressWarnings("deprecation")
     public void onReceive(Context ctx, Intent intent) {
         if (MainActivity.visible) return;
+        try {
+            Intent svc = new Intent(ctx, AlarmService.class);
+            if (Build.VERSION.SDK_INT >= 26) ctx.startForegroundService(svc); else ctx.startService(svc);
+            return;
+        } catch (Exception ignored) {
+            // Fallback: Benachrichtigung mit Ton
+        }
         NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
         if (nm == null) return;
         Uri sound = Uri.parse("android.resource://" + ctx.getPackageName() + "/raw/ring");

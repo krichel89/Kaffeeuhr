@@ -112,6 +112,7 @@ public class MainActivity extends Activity {
         super.onResume();
         visible = true;
         NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+        stopService(new Intent(this, AlarmService.class));
         if (nm != null) nm.cancel(AlarmReceiver.NOTIF_ID);   // Alarmton beenden, sobald die App geöffnet ist
     }
 
