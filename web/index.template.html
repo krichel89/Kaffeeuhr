@@ -215,7 +215,8 @@
   const START_DELAY = 120;  // ms passender Klang bis Start (Start wird zurückdatiert)
   const TRAIN_MS = 4000, TRAIN_MIN_FRAMES = 40;
   const DB_MIN = -80, NB = 20, ALPHA = 0.25, RUN_TOL = 1.5;
-  const GAP_MAX = 150;      // ms: so lange darf der passende Klang kurz aussetzen, ohne dass die Prüfung neu beginnt
+  const MISS_MAX = 0.1;     // höchstens 10 % der Prüfzeit darf der Klang aussetzen (Husten, Sprache fallen durch)
+  const GAP_MAX = 100;      // ms: so lange darf der passende Klang kurz aussetzen, ohne dass die Prüfung neu beginnt
   const idx = k => k === 'mill' ? 0 : 1;
 
   // pre[i] = [Zeitvorgabe Mühle, Zeitvorgabe Maschine] in Sekunden (0–30)
@@ -251,6 +252,15 @@
   };
   const haveProf = () => KEYS.some(k => prof[k]);
   const setDb = (t, d) => { $('db').textContent = t; $('db2').textContent = d === undefined ? t : d; };
+  // Gleichmäßigkeit: Pegel über die ganze Prüfzeit (inkl. Lücken) – kleine Streuung UND fast alle Frames nahe am Mittelwert
+  function steady(a) {
+    const n = a.length; if (n < 5) return false;
+    let sum = 0, sum2 = 0; for (const v of a) { sum += v; sum2 += v * v; }
+    const mean = sum / n, sd = Math.sqrt(Math.max(0, sum2 / n - mean * mean));
+    const med = a.slice().sort((x, y) => x - y)[n >> 1];
+    let near = 0; for (const v of a) if (Math.abs(v - med) <= 6) near++;
+    return sd <= cfg.sd && near / n >= 0.9;
+  }
   function setCand(c) { const was = cand && cand.shown; cand = c; if (was) ui(); }
 
   // ---------- Pegelkurve (rot auf Dunkelblau, letzte ~8 s) ----------
@@ -640,16 +650,16 @@
       if (cand && m !== cand.k) {                         // Aussetzer oder anderes Gerät
         cand.n++; cand.miss++;
         if (m !== null || now - cand.last > GAP_MAX) setCand(null);
-      } else if (cand) { cand.n++; cand.last = now; cand.sum += db; cand.sum2 += db * db; }
-      if (!cand && m !== null) setCand({ k:m, start:now, last:now, n:1, miss:0, sum:db, sum2:db * db, shown:false });
+      } else if (cand) { cand.n++; cand.last = now; }
+      if (cand) cand.dbs.push(db);                        // Pegel JEDES Frames (auch Lücken) für die Gleichmäßigkeit
+      if (!cand && m !== null) setCand({ k:m, start:now, last:now, n:1, miss:0, dbs:[db], shown:false });
       if (cand) {
         const dur = now - cand.start, nm = cand.n - cand.miss;
-        if (dur >= 400 && cand.miss / cand.n > 0.2) setCand(null);          // zu lückenhaft
+        if (dur >= 400 && cand.miss / cand.n > MISS_MAX) setCand(null);        // zu lückenhaft
         else {
           if (!cand.shown && dur >= 400) { cand.shown = true; ui(); }
           if (dur >= cfg.conf * 100) {
-            const mean = cand.sum / nm, sd = Math.sqrt(Math.max(0, cand.sum2 / nm - mean * mean));
-            if (sd <= cfg.sd) {                                              // sicher: läuft wirklich
+            if (steady(cand.dbs)) {                                          // sicher: läuft wirklich (gleichmäßiger Ton)
               runKey = cand.k; t0 = cand.start; lastAbove = now; prevCur = cur; cur = cand.k;
               setCand(null); ui();
             } else setCand(null);                                            // zu unruhig
