@@ -68,16 +68,20 @@
   button.gear { flex:0 0 48px; font-size:22px; padding:12px 0; }
   #go { flex:1.3; } #go, #reset { font-size:14px; padding:15px 2px; white-space:nowrap; }
   button:active { filter:brightness(1.3); }
-  #panel2, .tbtns { display:none; }
-  body.dual #panel2 { display:flex; }
-  body.dual .tbtns { display:flex; gap:8px; width:70%; }
+  #panel2, #panel3, .tbtns { display:none; }
+  body.multi #panel2 { display:flex; }
+  body.n3 #panel3 { display:flex; }
+  body.multi .tbtns { display:flex; gap:8px; width:70%; }
+  body.multi .lbl { touch-action:none; cursor:grab; user-select:none; -webkit-user-select:none; padding:6px 24px; }
+  body.n3 .digits { font-size:min(7vw, 4vh) !important; }
+  body.n3 .tbtns button { padding:3px 4px; font-size:13px; }
   .tbtns button { padding:6px 4px; font-size:14px; }
-  body.dual #go, body.dual #reset, body.dual .hist, body.dual .err, body.dual .soll { display:none; }
-  body.dual .digits { font-size:min(8vw, 5vh) !important; margin-top:0; }
-  body.dual .lbl { font-size:15px !important; height:auto; padding:0; }
-  body.dual .panel { padding-top:2px; padding-bottom:2px; }
-  body.dual #panel { border-bottom:1px solid var(--line); }
-  body.dual > .curve, body.dual > .db { display:none; }
+  body.multi #go, body.multi #reset, body.multi .hist, body.multi .err, body.multi .soll { display:none; }
+  body.multi .digits { font-size:min(8vw, 5vh) !important; margin-top:0; }
+  body.multi .lbl { font-size:15px !important; height:auto; padding:4px 24px; }
+  body.multi .panel { padding-top:2px; padding-bottom:2px; }
+  body.multi #panel { border-bottom:1px solid var(--line); }
+  body.multi > .curve, body.multi > .db { display:none; }
   .hist { font-size:15px; color:var(--dim); text-align:center; height:22px; white-space:nowrap; overflow:hidden; margin:2px 0; font-variant-numeric:tabular-nums; }
   .hist b { color:var(--fg); font-weight:700; }
   .err { color:#ff8a8a; text-align:center; font-size:14px; height:18px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
@@ -150,6 +154,12 @@
       <div class="digits" id="digits2">0:00</div>
       <div class="tbtns"><button id="g2">Start</button><button id="r2">Reset</button></div>
     </div>
+    <div class="panel" id="panel3">
+      <div class="lbl" id="lbl3"></div>
+      <svg class="dial" id="dial3" viewBox="0 0 200 200"></svg>
+      <div class="digits" id="digits3">0:00</div>
+      <div class="tbtns"><button id="g3">Start</button><button id="r3">Reset</button></div>
+    </div>
   </div>
   <div class="hist" id="hist"></div>
   <div class="err" id="err"></div>
@@ -182,7 +192,7 @@
       <div class="prow"><label>1<input type="number" inputmode="decimal" step="any" min="0.1" max="120" id="tp0"></label><label>2<input type="number" inputmode="decimal" step="any" min="0.1" max="120" id="tp1"></label><label>3<input type="number" inputmode="decimal" step="any" min="0.1" max="120" id="tp2"></label></div>
       <div class="prow"><label>4<input type="number" inputmode="decimal" step="any" min="0.1" max="120" id="tp3"></label><label>5<input type="number" inputmode="decimal" step="any" min="0.1" max="120" id="tp4"></label><label>6<input type="number" inputmode="decimal" step="any" min="0.1" max="120" id="tp5"></label></div>
 
-      <div class="prow"><label style="flex-direction:row;gap:8px;align-items:center"><input type="checkbox" id="dual"> Zwei Timer parallel (Bildschirm geteilt)</label></div>
+      <div class="hint">Mehrere Timer: Taste „Timer“ mehrfach drücken (1, 2, 3 Timer). Reihenfolge: „Timer n“ oben im Feld ziehen.</div>
 
       <div class="sec">Klingelton</div>
       <div class="prow"><label style="flex-direction:row;gap:8px;align-items:center"><input type="checkbox" id="vib"> Vibration</label></div>
@@ -239,14 +249,17 @@
   const idx = k => k === 'mill' ? 0 : 1;
 
   // pre[i] = [Zeitvorgabe Mühle, Zeitvorgabe Maschine] in Sekunden (0–30)
-  let cfg = { thr:-35, hold:8, tol:8, conf:15, sd:5, view:'analog', pre:[[8, 25], [10, 27], [12, 30]], tpre:[3, 5, 10, 15, 30, 60], tlast:300, tlast2:300, dual:false, vib:true };
+  let cfg = { thr:-35, hold:8, tol:8, conf:15, sd:5, view:'analog', pre:[[8, 25], [10, 27], [12, 30]], tpre:[3, 5, 10, 15, 30, 60], tlast:300, tlast2:300, tlast3:300, n:1, ord:[0, 1, 2], vib:true };
   let prof = { mill:null, mach:null };
   try { const c = JSON.parse(localStorage.getItem('espresso-cfg') || '{}');
     ['thr', 'hold', 'tol', 'conf', 'sd'].forEach(k => { if (typeof c[k] === 'number') cfg[k] = c[k]; });
     if (Array.isArray(c.pre) && c.pre.length === 3 && c.pre.every(p => Array.isArray(p) && p.length === 2 && p.every(x => typeof x === 'number' && x >= 0 && x <= SCALE)))
       cfg.pre = c.pre;
     if (Array.isArray(c.tpre) && c.tpre.length === 6 && c.tpre.every(x => typeof x === 'number' && x >= 0.1 && x <= 120)) cfg.tpre = c.tpre;
-    if (typeof c.tlast === 'number' && c.tlast >= 1 && c.tlast <= 7200) cfg.tlast = Math.round(c.tlast);
+    ['tlast', 'tlast2', 'tlast3'].forEach(k => { if (typeof c[k] === 'number' && c[k] >= 1 && c[k] <= 7200) cfg[k] = Math.round(c[k]); });
+    if (c.n === 1 || c.n === 2 || c.n === 3) cfg.n = c.n;
+    if (Array.isArray(c.ord) && c.ord.length === 3 && [0, 1, 2].every(i => c.ord.includes(i))) cfg.ord = c.ord;
+    if (typeof c.vib === 'boolean') cfg.vib = c.vib;
   } catch(e){}
   try { const p = JSON.parse(localStorage.getItem('espresso-prof') || 'null');
         if (p) KEYS.forEach(k => { if (Array.isArray(p[k]) && p[k].length === NB) prof[k] = p[k]; }); } catch(e){}
@@ -262,10 +275,13 @@
 
   let mode = 'coffee';                              // 'coffee' | 'timer'
   const mkT = sec => ({ set:sec, left:sec, running:false, end:0, ringing:false, expired:false });
-  const TM = [mkT(cfg.tlast), mkT(cfg.tlast2 || cfg.tlast)];   // zwei unabhängige Timer
+  const TM = [mkT(cfg.tlast), mkT(cfg.tlast2), mkT(cfg.tlast3)];   // drei unabhängige Timer; cfg.ord = Reihenfolge auf dem Bildschirm
   const T = TM[0];
   const anyRing = () => TM.some(t => t.ringing);
-  let tgt = 0, dialKey2 = '';
+  let tgt = 0; const dialKeys = ['', '', ''];
+  const PID = [['panel', 'lbl', 'dial', 'digits', 'g1', 'r1'], ['panel2', 'lbl2', 'dial2', 'digits2', 'g2', 'r2'], ['panel3', 'lbl3', 'dial3', 'digits3', 'g3', 'r3']];
+  const tAt = pos => TM[cfg.ord[pos]];                    // Timer auf Bildschirmposition pos
+  const nShown = () => mode === 'timer' ? cfg.n : 1;
   let rctx = null, ringBuf = null, ringSrc = null, ringStopT = 0, dialKey = '', barKey = '';
 
   const fmt = s => {
@@ -373,26 +389,25 @@
     const pt = d => { const r = d * Math.PI / 180; return (100 + 86 * Math.sin(r)).toFixed(2) + ' ' + (100 - 86 * Math.cos(r)).toFixed(2); };
     return 'M100 100 L' + pt(a) + ' A86 86 0 ' + (b - a > 180 ? 1 : 0) + ' 1 ' + pt(b) + ' Z';
   }
-  function tshow(u = 0) {
-    const t = TM[u], svg = $(u ? 'dial2' : 'dial'), q = c => svg.querySelector(c); if (!q('.hg')) return;
+  function tshow(pos = 0) {
+    const t = tAt(pos), svg = $(PID[pos][2]), q = c => svg.querySelector(c); if (!q('.hg')) return;
     const left = tleft(t), S = scaleOf(t.set) * 60, b = Math.min(360, t.set / S * 360), a = Math.min(b, Math.max(0, (t.set - left) / S * 360));
-    $(u ? 'digits2' : 'digits').textContent = tfmt(Math.ceil(left - 1e-6));
+    $(PID[pos][3]).textContent = tfmt(Math.ceil(left - 1e-6));
     q('.hg').setAttribute('transform', 'rotate(' + a.toFixed(2) + ' 100 100)');      // Zeiger läuft vorwärts bis zum Zielzeiger
     q('.tzg').setAttribute('transform', 'rotate(' + (b % 360).toFixed(2) + ' 100 100)');
     q('.wedge').setAttribute('d', wedge(a, b));
     const el = Math.max(0, t.set - left);                       // Sekundenzeiger: ein Umlauf je 60 s
     q('.shg').setAttribute('transform', 'rotate(' + ((el % 60) * 6).toFixed(2) + ' 100 100)');
   }
-  const dualOn = () => mode === 'timer' && !!cfg.dual;
   function ensureDial() {
-    if (dualOn()) {
-      const k2 = 'T' + scaleOf(TM[1].set);
-      if (k2 !== dialKey2) { dialKey2 = k2; $('dial2').innerHTML = timerDialSvg(scaleOf(TM[1].set)); }
+    for (let pos = 1; pos < nShown(); pos++) {
+      const k = 'T' + scaleOf(tAt(pos).set);
+      if (k !== dialKeys[pos]) { dialKeys[pos] = k; $(PID[pos][2]).innerHTML = timerDialSvg(scaleOf(tAt(pos).set)); }
     }
-    const key = mode === 'timer' ? 'T' + scaleOf(T.set) : 'C';
+    const key = mode === 'timer' ? 'T' + scaleOf(tAt(0).set) : 'C';
     if (key === dialKey) return;
     dialKey = key;
-    $('dial').innerHTML = mode === 'timer' ? timerDialSvg(scaleOf(T.set)) : dialSvg();
+    $('dial').innerHTML = mode === 'timer' ? timerDialSvg(scaleOf(tAt(0).set)) : dialSvg();
     if (mode !== 'timer') show(runKey !== null ? (performance.now() - t0) / 1000 : cur ? lastRes[cur] : 0);
   }
 
@@ -471,37 +486,39 @@
     const t = TM[u];
     sec = Math.max(1, Math.min(7200, Math.round(sec)));
     stopRing(); t.running = false; t.expired = false; t.set = sec; t.left = sec;
-    if (u) cfg.tlast2 = sec; else cfg.tlast = sec; saveCfg(); syncAlarm(); ui();
+    cfg[['tlast', 'tlast2', 'tlast3'][u]] = sec; saveCfg(); syncAlarm(); ui();
   }
-  function timerGo(u = 0) {
-    const t = TM[u];
+  function timerGo(pos = 0) {
+    const t = tAt(pos);
     if (t.ringing) { stopRing(); }
     else if (t.running) { t.left = tleft(t); t.running = false; syncAlarm(); }
     else { ensureAudio(); t.expired = false; if (t.left <= 0) t.left = t.set; t.end = Date.now() + t.left * 1000; t.running = true; syncAlarm(); }
     ui();
   }
-  function timerReset(u = 0) { const t = TM[u]; stopRing(); t.expired = false; t.running = false; t.left = t.set; syncAlarm(); ui(); }
-  setInterval(() => { TM.forEach((t, u) => { if (!t.running) return; if (tleft(t) <= 0) finishTimer(t); else if (mode === 'timer' && (u === 0 || cfg.dual)) tshow(u); }); }, 100);
+  function timerReset(pos = 0) { const t = tAt(pos); stopRing(); t.expired = false; t.running = false; t.left = t.set; syncAlarm(); ui(); }
+  setInterval(() => { TM.forEach((t, id) => { if (!t.running) return; if (tleft(t) <= 0) finishTimer(t); else { const pos = cfg.ord.indexOf(id); if (mode === 'timer' && pos < cfg.n) tshow(pos); } }); }, 100);
 
   // ---------- Oberfläche ----------
   function ui() {
     document.documentElement.classList.toggle('timer', mode === 'timer');
     ensureDial();
-    document.body.classList.toggle('dual', dualOn());
+    document.body.classList.toggle('multi', mode === 'timer' && cfg.n > 1);
+    document.body.classList.toggle('n3', mode === 'timer' && cfg.n > 2);
+    document.body.classList.toggle('n2', mode === 'timer' && cfg.n === 2);
     if (mode === 'timer') {
-      const n = dualOn() ? 2 : 1;
-      for (let u = 0; u < n; u++) {
-        const t = TM[u], P = u ? 'panel2' : 'panel', L = u ? 'lbl2' : 'lbl';
-        $(P).classList.toggle('on', t.running);
-        $(L).textContent = t.ringing || t.expired ? 'Abgelaufen' : (n > 1 ? 'Timer ' + (u + 1) : 'Timer');
-        $(L).classList.remove('unk'); $(L).classList.toggle('ring', t.ringing);
+      const n = cfg.n;
+      for (let pos = 0; pos < n; pos++) {
+        const t = tAt(pos), id = cfg.ord[pos], P = PID[pos];
+        $(P[0]).classList.toggle('on', t.running);
+        $(P[1]).textContent = t.ringing || t.expired ? 'Abgelaufen' : (n > 1 ? '⠿ Timer ' + (id + 1) : 'Timer');
+        $(P[1]).classList.remove('unk'); $(P[1]).classList.toggle('ring', t.ringing);
         const gtxt = t.ringing ? 'Stopp' : t.running ? 'Pause' : (t.left > 0 && t.left < t.set ? 'Weiter' : 'Start');
-        if (u === 0) $('go').textContent = gtxt;
-        $('g' + (u + 1)).textContent = gtxt;
-        tshow(u);
+        if (pos === 0) $('go').textContent = gtxt;
+        $(P[4]).textContent = gtxt;
+        tshow(pos);
       }
       $('status').innerHTML = '';
-      $('hist').innerHTML = 'Eingestellt <b>' + tfmt(T.set) + '</b> · Zeit antippen';
+      $('hist').innerHTML = 'Eingestellt <b>' + tfmt(tAt(0).set) + '</b> · Zeit antippen';
       $('soll').textContent = '';
     } else {
       $('panel').classList.toggle('on', runKey !== null);
@@ -516,7 +533,7 @@
     }
     document.body.classList.add('analog');
     if (barKey !== mode) { barKey = mode; try { if (BR && BR.setBars) BR.setBars(mode === 'timer' ? '#2A0B10' : '#0A1A3C'); } catch(e){} }
-    $('mode').textContent = mode === 'timer' ? 'Kaffee' : 'Timer';
+    $('mode').textContent = mode !== 'timer' ? 'Timer' : cfg.n < 3 ? (cfg.n + 1) + ' Timer' : 'Kaffee';
     $('mode').classList.toggle('alert', anyRing() && mode !== 'timer');
     $('thrVal').textContent = cfg.thr + ' dB';
     $('holdVal').textContent = (cfg.hold/10).toFixed(1) + ' s';
@@ -547,9 +564,9 @@
   window.addEventListener('popstate', () => { pushed = false; if (sheetOpen) $(sheetOpen).classList.remove('open'); sheetOpen = null; });
   const openDlg = () => { syncInputs(); openSheet('dlg'); };
   const closeDlg = closeSheet;
-  function openTime(u = 0) {
-    tgt = u; const t = TM[u];
-    $('tthead').textContent = cfg.dual ? 'Timer ' + (u + 1) + ': Zeit' : 'Timer-Zeit';
+  function openTime(pos = 0) {
+    const u = cfg.ord[pos]; tgt = u; const t = TM[u];
+    $('tthead').textContent = cfg.n > 1 ? 'Timer ' + (u + 1) + ': Zeit' : 'Timer-Zeit';
     $('tmin').value = Math.floor(t.set / 60); $('tsec').value = t.set % 60;
     $('chips').innerHTML = '';
     cfg.tpre.forEach(p => {
@@ -738,16 +755,53 @@
 
   // ---------- Bedienung ----------
   $('go').onclick = () => mode === 'timer' ? timerGo(0) : listening ? stop() : start();
-  $('g1').onclick = () => timerGo(0); $('g2').onclick = () => timerGo(1);
-  $('r1').onclick = () => timerReset(0); $('r2').onclick = () => timerReset(1);
+  PID.forEach((P, pos) => {
+    $(P[4]).onclick = () => timerGo(pos); $(P[5]).onclick = () => timerReset(pos);
+    $(P[3]).onclick = () => { if (mode === 'timer') openTime(pos); };
+    dragHandle($(P[1]), pos);
+  });
   $('reset').onclick = () => { if (mode === 'timer') { timerReset(0); return; } lastRes = { mill:0, mach:0 }; history = []; runKey = null; cur = null;
     aboveKey = null; aboveSince = null; show(0); ui(); };
   $('gear').onclick = openDlg;
-  $('mode').onclick = () => { mode = mode === 'timer' ? 'coffee' : 'timer'; if (mode === 'timer') micPause(); else micBack(); ui(); };
-  $('digits').onclick = () => { if (mode === 'timer') openTime(0); };
-  $('digits2').onclick = () => { if (mode === 'timer') openTime(1); };
-  $('dual').checked = !!cfg.dual;
-  $('dual').onchange = () => { cfg.dual = $('dual').checked; saveCfg(); ui(); };
+  // Reihenfolge per Drag and Drop: Überschrift eines Timers greifen und auf eine andere Position ziehen
+  function dragHandle(h, pos) {
+    let d = null;
+    h.addEventListener('pointerdown', e => {
+      if (mode !== 'timer' || cfg.n < 2) return;
+      d = { pos, y0: e.clientY, moved: false, id: e.pointerId };
+      try { h.setPointerCapture(e.pointerId); } catch(_) {}
+    });
+    h.addEventListener('pointermove', e => {
+      if (!d || e.pointerId !== d.id) return;
+      const dy = e.clientY - d.y0;
+      if (!d.moved && Math.abs(dy) < 8) return;
+      d.moved = true;
+      const el = $(PID[d.pos][0]); el.style.transition = 'none'; el.style.zIndex = 5; el.style.opacity = 0.85;
+      el.style.transform = 'translateY(' + dy + 'px)';
+    });
+    const end = e => {
+      if (!d || e.pointerId !== d.id) return;
+      const dd = d; d = null;
+      const el = $(PID[dd.pos][0]); el.style.transform = el.style.zIndex = el.style.opacity = el.style.transition = '';
+      if (!dd.moved) return;
+      let to = dd.pos;
+      for (let i = 0; i < cfg.n; i++) { const r = $(PID[i][0]).getBoundingClientRect(); if (e.clientY >= r.top && e.clientY < r.bottom) to = i; }
+      if (e.clientY < $(PID[0][0]).getBoundingClientRect().top) to = 0;
+      if (e.clientY >= $(PID[cfg.n - 1][0]).getBoundingClientRect().bottom) to = cfg.n - 1;
+      if (to !== dd.pos) {
+        const o = cfg.ord.slice(0, cfg.n), [id] = o.splice(dd.pos, 1); o.splice(to, 0, id);
+        cfg.ord = o.concat(cfg.ord.slice(cfg.n)); saveCfg(); ui();
+      }
+    };
+    h.addEventListener('pointerup', end); h.addEventListener('pointercancel', end);
+  }
+  // Taste „Timer“: Kaffee → 1 Timer → 2 → 3 → Kaffee
+  $('mode').onclick = () => {
+    if (mode !== 'timer') { mode = 'timer'; cfg.n = 1; micPause(); }
+    else if (cfg.n < 3) cfg.n++;
+    else { mode = 'coffee'; micBack(); }
+    saveCfg(); ui();
+  };
   $('tclose').onclick = closeSheet;
   $('tdlg').addEventListener('click', e => { if (e.target === $('tdlg')) closeSheet(); });
   $('tok').onclick = () => {
