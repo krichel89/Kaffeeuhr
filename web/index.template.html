@@ -68,6 +68,16 @@
   button.gear { flex:0 0 48px; font-size:22px; padding:12px 0; }
   #go { flex:1.3; } #go, #reset { font-size:14px; padding:15px 2px; white-space:nowrap; }
   button:active { filter:brightness(1.3); }
+  #panel2, .tbtns { display:none; }
+  body.dual #panel2 { display:flex; }
+  body.dual .tbtns { display:flex; gap:8px; width:70%; }
+  .tbtns button { padding:6px 4px; font-size:14px; }
+  body.dual #go, body.dual #reset, body.dual .hist, body.dual .err, body.dual .soll { display:none; }
+  body.dual .digits { font-size:min(8vw, 5vh) !important; margin-top:0; }
+  body.dual .lbl { font-size:15px !important; height:auto; padding:0; }
+  body.dual .panel { padding-top:2px; padding-bottom:2px; }
+  body.dual #panel { border-bottom:1px solid var(--line); }
+  body.dual > .curve, body.dual > .db { display:none; }
   .hist { font-size:15px; color:var(--dim); text-align:center; height:22px; white-space:nowrap; overflow:hidden; margin:2px 0; font-variant-numeric:tabular-nums; }
   .hist b { color:var(--fg); font-weight:700; }
   .err { color:#ff8a8a; text-align:center; font-size:14px; height:18px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
@@ -132,6 +142,13 @@
       <svg class="dial" id="dial" viewBox="0 0 200 200"></svg>
       <div class="digits" id="digits">0.0</div>
       <div class="soll" id="soll"></div>
+      <div class="tbtns"><button id="g1">Start</button><button id="r1">Reset</button></div>
+    </div>
+    <div class="panel" id="panel2">
+      <div class="lbl" id="lbl2"></div>
+      <svg class="dial" id="dial2" viewBox="0 0 200 200"></svg>
+      <div class="digits" id="digits2">0:00</div>
+      <div class="tbtns"><button id="g2">Start</button><button id="r2">Reset</button></div>
     </div>
   </div>
   <div class="hist" id="hist"></div>
@@ -165,6 +182,8 @@
       <div class="prow"><label>1<input type="number" inputmode="decimal" step="any" min="0.1" max="120" id="tp0"></label><label>2<input type="number" inputmode="decimal" step="any" min="0.1" max="120" id="tp1"></label><label>3<input type="number" inputmode="decimal" step="any" min="0.1" max="120" id="tp2"></label></div>
       <div class="prow"><label>4<input type="number" inputmode="decimal" step="any" min="0.1" max="120" id="tp3"></label><label>5<input type="number" inputmode="decimal" step="any" min="0.1" max="120" id="tp4"></label><label>6<input type="number" inputmode="decimal" step="any" min="0.1" max="120" id="tp5"></label></div>
 
+      <div class="prow"><label style="flex-direction:row;gap:8px;align-items:center"><input type="checkbox" id="dual"> Zwei Timer parallel (Bildschirm geteilt)</label></div>
+
       <div class="sec">Klingelton</div>
       <div class="prow"><label style="flex-direction:row;gap:8px;align-items:center"><input type="checkbox" id="vib"> Vibration</label></div>
       <div class="row" id="ringrow" style="display:none"><button id="ringpick">Ton wählen</button><button id="ringdef">Altes Telefon</button></div>
@@ -196,7 +215,7 @@
   </div></div>
 
 <div class="dlg" id="tdlg"><div class="card">
-    <div class="dhead"><span>Timer-Zeit</span><button id="tclose">Schließen</button></div>
+    <div class="dhead"><span id="tthead">Timer-Zeit</span><button id="tclose">Schließen</button></div>
     <div class="chips" id="chips"></div>
     <div class="trow"><label>Minuten<input type="number" inputmode="numeric" min="0" max="120" id="tmin"></label><label>Sekunden<input type="number" inputmode="numeric" min="0" max="59" id="tsec"></label></div>
     <div class="row"><button class="main" id="tok">Übernehmen</button></div>
@@ -220,7 +239,7 @@
   const idx = k => k === 'mill' ? 0 : 1;
 
   // pre[i] = [Zeitvorgabe Mühle, Zeitvorgabe Maschine] in Sekunden (0–30)
-  let cfg = { thr:-35, hold:8, tol:8, conf:15, sd:5, view:'analog', pre:[[8, 25], [10, 27], [12, 30]], tpre:[3, 5, 10, 15, 30, 60], tlast:300, vib:true };
+  let cfg = { thr:-35, hold:8, tol:8, conf:15, sd:5, view:'analog', pre:[[8, 25], [10, 27], [12, 30]], tpre:[3, 5, 10, 15, 30, 60], tlast:300, tlast2:300, dual:false, vib:true };
   let prof = { mill:null, mach:null };
   try { const c = JSON.parse(localStorage.getItem('espresso-cfg') || '{}');
     ['thr', 'hold', 'tol', 'conf', 'sd'].forEach(k => { if (typeof c[k] === 'number') cfg[k] = c[k]; });
@@ -242,7 +261,11 @@
   let cand=null;                                   // Prüfphase: {k, start, last, n, miss, sum, sum2, shown}
 
   let mode = 'coffee';                              // 'coffee' | 'timer'
-  const T = { set:cfg.tlast, left:cfg.tlast, running:false, end:0, ringing:false, expired:false };
+  const mkT = sec => ({ set:sec, left:sec, running:false, end:0, ringing:false, expired:false });
+  const TM = [mkT(cfg.tlast), mkT(cfg.tlast2 || cfg.tlast)];   // zwei unabhängige Timer
+  const T = TM[0];
+  const anyRing = () => TM.some(t => t.ringing);
+  let tgt = 0, dialKey2 = '';
   let rctx = null, ringBuf = null, ringSrc = null, ringStopT = 0, dialKey = '', barKey = '';
 
   const fmt = s => {
@@ -323,10 +346,10 @@
   const pad2 = n => (n < 10 ? '0' : '') + n;
   const tfmt = sec => { sec = Math.max(0, Math.round(sec)); const h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60), r = sec % 60;
     return h ? h + ':' + pad2(m) + ':' + pad2(r) : m + ':' + pad2(r); };
-  const tleft = () => T.running ? Math.max(0, (T.end - Date.now()) / 1000) : T.left;
+  const tleft = (t = T) => t.running ? Math.max(0, (t.end - Date.now()) / 1000) : t.left;
 
   function timerDialSvg(sm) {
-    let s = '<circle class="face" cx="100" cy="100" r="88"/><path class="wedge" id="wd" d=""/>';
+    let s = '<circle class="face" cx="100" cy="100" r="88"/><path class="wedge" d=""/>';
     for (let i = 0; i < 60; i++) {                   // 60 Marken je Umlauf
       const maj = i % TPL[sm] === 0, med = !maj && MEDS[sm] && i % MEDS[sm] === 0, len = maj ? 12 : med ? 7 : 4;
       s += '<line class="tk' + (maj ? ' maj' : med ? ' med' : '') + '" x1="100" y1="16" x2="100" y2="' + (16 + len) +
@@ -338,10 +361,10 @@
       s += '<text class="num" style="font-size:' + fs + 'px" x="' + (100 + 60 * Math.sin(a)).toFixed(1) + '" y="' +
            (100 - 60 * Math.cos(a) + fs * 0.34).toFixed(1) + '">' + n + '</text>';
     }
-    s += '<text class="mtxt" id="m" x="100" y="138">min</text>';
-    s += '<g id="tz" transform="rotate(0 100 100)"><line class="tzh" x1="100" y1="100" x2="100" y2="16"/></g>';
-    s += '<g id="sh" transform="rotate(0 100 100)"><line class="shand" x1="100" y1="124" x2="100" y2="16"/><circle class="shub" cx="100" cy="100" r="3"/></g>';
-    s += '<g id="h" transform="rotate(0 100 100)"><line class="hand" x1="100" y1="114" x2="100" y2="20"/><circle class="hub" cx="100" cy="100" r="5"/></g>';
+    s += '<text class="mtxt" x="100" y="138">min</text>';
+    s += '<g class="tzg" transform="rotate(0 100 100)"><line class="tzh" x1="100" y1="100" x2="100" y2="16"/></g>';
+    s += '<g class="shg" transform="rotate(0 100 100)"><line class="shand" x1="100" y1="124" x2="100" y2="16"/><circle class="shub" cx="100" cy="100" r="3"/></g>';
+    s += '<g class="hg" transform="rotate(0 100 100)"><line class="hand" x1="100" y1="114" x2="100" y2="20"/><circle class="hub" cx="100" cy="100" r="5"/></g>';
     return s;
   }
   function wedge(a, b) {                             // Sektor im Uhrzeigersinn von Winkel a bis b (Restzeit)
@@ -350,16 +373,22 @@
     const pt = d => { const r = d * Math.PI / 180; return (100 + 86 * Math.sin(r)).toFixed(2) + ' ' + (100 - 86 * Math.cos(r)).toFixed(2); };
     return 'M100 100 L' + pt(a) + ' A86 86 0 ' + (b - a > 180 ? 1 : 0) + ' 1 ' + pt(b) + ' Z';
   }
-  function tshow() {
-    const left = tleft(), S = scaleOf(T.set) * 60, b = Math.min(360, T.set / S * 360), a = Math.min(b, Math.max(0, (T.set - left) / S * 360));
-    $('digits').textContent = tfmt(Math.ceil(left - 1e-6));
-    $('h').setAttribute('transform', 'rotate(' + a.toFixed(2) + ' 100 100)');      // Zeiger läuft vorwärts bis zum Zielzeiger
-    $('tz').setAttribute('transform', 'rotate(' + (b % 360).toFixed(2) + ' 100 100)');
-    $('wd').setAttribute('d', wedge(a, b));
-    const el = Math.max(0, T.set - left);                       // Sekundenzeiger: ein Umlauf je 60 s, läuft mit der Zeit im Uhrzeigersinn
-    $('sh').setAttribute('transform', 'rotate(' + ((el % 60) * 6).toFixed(2) + ' 100 100)');
+  function tshow(u = 0) {
+    const t = TM[u], svg = $(u ? 'dial2' : 'dial'), q = c => svg.querySelector(c); if (!q('.hg')) return;
+    const left = tleft(t), S = scaleOf(t.set) * 60, b = Math.min(360, t.set / S * 360), a = Math.min(b, Math.max(0, (t.set - left) / S * 360));
+    $(u ? 'digits2' : 'digits').textContent = tfmt(Math.ceil(left - 1e-6));
+    q('.hg').setAttribute('transform', 'rotate(' + a.toFixed(2) + ' 100 100)');      // Zeiger läuft vorwärts bis zum Zielzeiger
+    q('.tzg').setAttribute('transform', 'rotate(' + (b % 360).toFixed(2) + ' 100 100)');
+    q('.wedge').setAttribute('d', wedge(a, b));
+    const el = Math.max(0, t.set - left);                       // Sekundenzeiger: ein Umlauf je 60 s
+    q('.shg').setAttribute('transform', 'rotate(' + ((el % 60) * 6).toFixed(2) + ' 100 100)');
   }
+  const dualOn = () => mode === 'timer' && !!cfg.dual;
   function ensureDial() {
+    if (dualOn()) {
+      const k2 = 'T' + scaleOf(TM[1].set);
+      if (k2 !== dialKey2) { dialKey2 = k2; $('dial2').innerHTML = timerDialSvg(scaleOf(TM[1].set)); }
+    }
     const key = mode === 'timer' ? 'T' + scaleOf(T.set) : 'C';
     if (key === dialKey) return;
     dialKey = key;
@@ -375,8 +404,12 @@
   $('ringdef').onclick = () => { try { BR.resetRing(); ringChanged(); } catch(e){} };
   $('vib').checked = !!cfg.vib;
   $('vib').onchange = () => { cfg.vib = $('vib').checked; saveCfg(); try { if (BR) BR.setVibrate(cfg.vib); } catch(e){} };
-  const alarmSet = ms => { try { if (BR) BR.setAlarm(String(Math.round(ms))); } catch(e){} };
-  const alarmOff = () => { try { if (BR) BR.cancelAlarm(); } catch(e){} };
+  // meldet der App alle laufenden Endzeiten (leer = keine); während des Klingelns bleibt der Dienst unberührt
+  function syncAlarm() {
+    if (!BR || anyRing()) return;
+    const ends = TM.filter(t => t.running).map(t => Math.round(t.end));
+    try { if (BR.setAlarms) BR.setAlarms(ends.join(',')); else if (ends.length) BR.setAlarm(String(Math.min(...ends))); else BR.cancelAlarm(); } catch(e){}
+  }
 
   // Klingelton: altes Bakelit-Telefon, zwei Glocken, schnell abwechselnd angeschlagen (synthetisiert)
   function makeRing(rate) {
@@ -405,9 +438,10 @@
   // Solange das Mikrofon offen ist, schaltet Android auf Telefon-Modus: alle Töne klingen dann dünn und verzerrt.
   let micResume = false;
   const micPause = () => { if (listening || starting) { micResume = true; stop(); } };
-  const micBack = () => { if (micResume && mode === 'coffee' && !T.ringing) { micResume = false; start(); } };
+  const micBack = () => { if (micResume && mode === 'coffee' && !anyRing()) { micResume = false; start(); } };
   function startRing() {
     micPause();
+    if (ringSrc) return;                                    // es klingelt schon (zweiter Timer)
     if (BR && BR.ringNow) { try { BR.ringNow(); } catch(e){} }
     else try {
       if (cfg.vib && navigator.vibrate) navigator.vibrate([600, 400, 600, 400, 600, 400, 600, 400, 600]);
@@ -415,49 +449,60 @@
       if (!ringBuf) { ringBuf = rctx.createBuffer(1, Math.round(3.4 * rctx.sampleRate), rctx.sampleRate); ringBuf.copyToChannel(makeRing(rctx.sampleRate), 0); }
       ringSrc = rctx.createBufferSource(); ringSrc.buffer = ringBuf; ringSrc.loop = true; ringSrc.connect(rctx.destination); ringSrc.start();
     } catch(e){}
-    clearTimeout(ringStopT); ringStopT = setTimeout(() => { stopRing(); T.left = T.set; ui(); }, 180000);
+    clearTimeout(ringStopT); ringStopT = setTimeout(() => { stopRing(); ui(); }, 180000);
   }
   function stopRing() {
-    clearTimeout(ringStopT); T.ringing = false; setTimeout(micBack, 0);
+    clearTimeout(ringStopT); TM.forEach(t => { if (t.ringing) { t.ringing = false; t.left = t.set; } }); setTimeout(micBack, 0);
     try { if (ringSrc) ringSrc.stop(); } catch(e){}
     ringSrc = null;
     try { if (BR && BR.ringStop) BR.ringStop(); else if (navigator.vibrate) navigator.vibrate(0); } catch(e){}
+    syncAlarm();
   }
-  function finishTimer() {
-    const late = Date.now() - T.end > 5000;                      // lange her (App war weg): nicht mehr klingeln
+  function finishTimer(t) {
+    const late = Date.now() - t.end > 5000;                      // lange her (App war weg): nicht mehr klingeln
     const bg = BR && document.visibilityState !== 'visible';     // im Hintergrund klingelt die App-Benachrichtigung
-    T.running = false; T.left = 0;
-    if (late || bg) T.expired = true;
-    else { T.ringing = true; alarmOff(); startRing(); }
+    t.running = false; t.left = 0;
+    if (late || bg) { t.expired = true; syncAlarm(); }
+    else { t.ringing = true; startRing(); }
     if (mode === 'coffee' && runKey === null) mode = 'timer';
     ui();
   }
-  function setTime(sec) {
+  function setTime(sec, u = tgt) {
+    const t = TM[u];
     sec = Math.max(1, Math.min(7200, Math.round(sec)));
-    stopRing(); alarmOff(); T.expired = false; T.set = sec; T.left = sec; T.running = false; cfg.tlast = sec; saveCfg(); ui();
+    stopRing(); t.running = false; t.expired = false; t.set = sec; t.left = sec;
+    if (u) cfg.tlast2 = sec; else cfg.tlast = sec; saveCfg(); syncAlarm(); ui();
   }
-  function timerGo() {
-    if (T.ringing) { stopRing(); T.left = T.set; }
-    else if (T.running) { T.left = tleft(); T.running = false; alarmOff(); }
-    else { ensureAudio(); T.expired = false; if (T.left <= 0) T.left = T.set; T.end = Date.now() + T.left * 1000; T.running = true; alarmSet(T.end); }
+  function timerGo(u = 0) {
+    const t = TM[u];
+    if (t.ringing) { stopRing(); }
+    else if (t.running) { t.left = tleft(t); t.running = false; syncAlarm(); }
+    else { ensureAudio(); t.expired = false; if (t.left <= 0) t.left = t.set; t.end = Date.now() + t.left * 1000; t.running = true; syncAlarm(); }
     ui();
   }
-  function timerReset() { stopRing(); alarmOff(); T.expired = false; T.running = false; T.left = T.set; ui(); }
-  setInterval(() => { if (!T.running) return; if (tleft() <= 0) finishTimer(); else if (mode === 'timer') tshow(); }, 100);
+  function timerReset(u = 0) { const t = TM[u]; stopRing(); t.expired = false; t.running = false; t.left = t.set; syncAlarm(); ui(); }
+  setInterval(() => { TM.forEach((t, u) => { if (!t.running) return; if (tleft(t) <= 0) finishTimer(t); else if (mode === 'timer' && (u === 0 || cfg.dual)) tshow(u); }); }, 100);
 
   // ---------- Oberfläche ----------
   function ui() {
     document.documentElement.classList.toggle('timer', mode === 'timer');
     ensureDial();
+    document.body.classList.toggle('dual', dualOn());
     if (mode === 'timer') {
-      $('panel').classList.toggle('on', T.running);
-      $('lbl').textContent = T.ringing || T.expired ? 'Abgelaufen' : 'Timer';
-      $('lbl').classList.remove('unk'); $('lbl').classList.toggle('ring', T.ringing);
+      const n = dualOn() ? 2 : 1;
+      for (let u = 0; u < n; u++) {
+        const t = TM[u], P = u ? 'panel2' : 'panel', L = u ? 'lbl2' : 'lbl';
+        $(P).classList.toggle('on', t.running);
+        $(L).textContent = t.ringing || t.expired ? 'Abgelaufen' : (n > 1 ? 'Timer ' + (u + 1) : 'Timer');
+        $(L).classList.remove('unk'); $(L).classList.toggle('ring', t.ringing);
+        const gtxt = t.ringing ? 'Stopp' : t.running ? 'Pause' : (t.left > 0 && t.left < t.set ? 'Weiter' : 'Start');
+        if (u === 0) $('go').textContent = gtxt;
+        $('g' + (u + 1)).textContent = gtxt;
+        tshow(u);
+      }
       $('status').innerHTML = '';
-      $('go').textContent = T.ringing ? 'Stopp' : T.running ? 'Pause' : (T.left > 0 && T.left < T.set ? 'Weiter' : 'Start');
       $('hist').innerHTML = 'Eingestellt <b>' + tfmt(T.set) + '</b> · Zeit antippen';
       $('soll').textContent = '';
-      tshow();
     } else {
       $('panel').classList.toggle('on', runKey !== null);
       $('lbl').classList.remove('ring');
@@ -472,7 +517,7 @@
     document.body.classList.add('analog');
     if (barKey !== mode) { barKey = mode; try { if (BR && BR.setBars) BR.setBars(mode === 'timer' ? '#2A0B10' : '#0A1A3C'); } catch(e){} }
     $('mode').textContent = mode === 'timer' ? 'Kaffee' : 'Timer';
-    $('mode').classList.toggle('alert', T.ringing && mode !== 'timer');
+    $('mode').classList.toggle('alert', anyRing() && mode !== 'timer');
     $('thrVal').textContent = cfg.thr + ' dB';
     $('holdVal').textContent = (cfg.hold/10).toFixed(1) + ' s';
     $('tolVal').textContent = cfg.tol.toFixed(1) + ' dB';
@@ -502,13 +547,15 @@
   window.addEventListener('popstate', () => { pushed = false; if (sheetOpen) $(sheetOpen).classList.remove('open'); sheetOpen = null; });
   const openDlg = () => { syncInputs(); openSheet('dlg'); };
   const closeDlg = closeSheet;
-  function openTime() {
-    $('tmin').value = Math.floor(T.set / 60); $('tsec').value = T.set % 60;
+  function openTime(u = 0) {
+    tgt = u; const t = TM[u];
+    $('tthead').textContent = cfg.dual ? 'Timer ' + (u + 1) + ': Zeit' : 'Timer-Zeit';
+    $('tmin').value = Math.floor(t.set / 60); $('tsec').value = t.set % 60;
     $('chips').innerHTML = '';
     cfg.tpre.forEach(p => {
       const sec = Math.round(p * 60), b = document.createElement('button');
-      b.textContent = tfmt(sec); if (sec === T.set) b.className = 'sel';
-      b.onclick = () => { setTime(sec); closeSheet(); };
+      b.textContent = tfmt(sec); if (sec === t.set) b.className = 'sel';
+      b.onclick = () => { setTime(sec, u); closeSheet(); };
       $('chips').appendChild(b);
     });
     openSheet('tdlg');
@@ -637,7 +684,7 @@
 
     // Klang zuordnen
     let ds = {}, best = null;
-    if (gate && !(T.ringing && runKey === null)) KEYS.forEach(k => { if (prof[k]) {
+    if (gate && !(anyRing() && runKey === null)) KEYS.forEach(k => { if (prof[k]) {
       ds[k] = dist(sm, prof[k]);
       if (best === null || ds[k] < ds[best]) best = k; } });
     setDb(Math.round(db) + ' dB', !gate ? Math.round(db) + ' dB' :
@@ -690,12 +737,17 @@
   }
 
   // ---------- Bedienung ----------
-  $('go').onclick = () => mode === 'timer' ? timerGo() : listening ? stop() : start();
-  $('reset').onclick = () => { if (mode === 'timer') { timerReset(); return; } lastRes = { mill:0, mach:0 }; history = []; runKey = null; cur = null;
+  $('go').onclick = () => mode === 'timer' ? timerGo(0) : listening ? stop() : start();
+  $('g1').onclick = () => timerGo(0); $('g2').onclick = () => timerGo(1);
+  $('r1').onclick = () => timerReset(0); $('r2').onclick = () => timerReset(1);
+  $('reset').onclick = () => { if (mode === 'timer') { timerReset(0); return; } lastRes = { mill:0, mach:0 }; history = []; runKey = null; cur = null;
     aboveKey = null; aboveSince = null; show(0); ui(); };
   $('gear').onclick = openDlg;
   $('mode').onclick = () => { mode = mode === 'timer' ? 'coffee' : 'timer'; if (mode === 'timer') micPause(); else micBack(); ui(); };
-  $('digits').onclick = () => { if (mode === 'timer') openTime(); };
+  $('digits').onclick = () => { if (mode === 'timer') openTime(0); };
+  $('digits2').onclick = () => { if (mode === 'timer') openTime(1); };
+  $('dual').checked = !!cfg.dual;
+  $('dual').onchange = () => { cfg.dual = $('dual').checked; saveCfg(); ui(); };
   $('tclose').onclick = closeSheet;
   $('tdlg').addEventListener('click', e => { if (e.target === $('tdlg')) closeSheet(); });
   $('tok').onclick = () => {
@@ -752,6 +804,7 @@
     $('auto').textContent = 'Messe Hintergrund … (2 s, alles aus)';
   };
   document.addEventListener('visibilitychange', async () => {
+    if (document.visibilityState === 'visible') syncAlarm();
     if (document.visibilityState !== 'visible' || !listening) return;
     try { if (navigator.wakeLock) wake = await navigator.wakeLock.request('screen'); } catch(e){}
     // Mikrofon vom System beendet (z. B. App im Hintergrund)? Dann neu starten.

@@ -44,6 +44,11 @@ public class MainActivity extends Activity {
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     }
 
+    private PendingIntent alarmIntent(int i) {
+        return PendingIntent.getBroadcast(this, 10 + i, new Intent(this, AlarmReceiver.class),
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+    }
+
     private PendingIntent showIntent() {
         Intent i = new Intent(this, MainActivity.class)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
@@ -66,6 +71,33 @@ public class MainActivity extends Activity {
             } catch (Exception ignored) {
             }
             runOnUiThread(() -> askNotifications());
+        }
+
+        // Endzeiten aller laufenden Timer (ms, kommagetrennt, leer = keine)
+        @JavascriptInterface
+        public void setAlarms(String csv) {
+            try {
+                AlarmManager am = (AlarmManager) getSystemService(Context.ALARM_SERVICE);
+                am.cancel(alarmIntent());
+                String[] p = csv == null || csv.trim().isEmpty() ? new String[0] : csv.split(",");
+                long min = Long.MAX_VALUE;
+                for (int i = 0; i < 2; i++) {
+                    am.cancel(alarmIntent(i));
+                    if (i < p.length) {
+                        long at = Long.parseLong(p[i].trim());
+                        am.setAlarmClock(new AlarmManager.AlarmClockInfo(at, showIntent()), alarmIntent(i));
+                        min = Math.min(min, at);
+                    }
+                }
+                if (p.length > 0) {
+                    Intent svc = new Intent(MainActivity.this, AlarmService.class).setAction("run").putExtra("end", min);
+                    if (Build.VERSION.SDK_INT >= 26) startForegroundService(svc); else startService(svc);
+                    runOnUiThread(() -> askNotifications());
+                } else {
+                    stopService(new Intent(MainActivity.this, AlarmService.class));
+                }
+            } catch (Exception ignored) {
+            }
         }
 
         @JavascriptInterface

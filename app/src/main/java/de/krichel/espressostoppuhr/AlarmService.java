@@ -112,6 +112,7 @@ public class AlarmService extends Service {
     // Timer läuft: Dauerbenachrichtigung mit Countdown in der Statuszeile; hält die App am Leben
     @SuppressWarnings("deprecation")
     private void runMode(long endMs) {
+        if (ringing) return;
         end = endMs;
         NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
         PendingIntent pi = PendingIntent.getActivity(this, 4,
