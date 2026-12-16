@@ -89,12 +89,12 @@ public class MainActivity extends Activity {
                         min = Math.min(min, at);
                     }
                 }
-                if (p.length > 0) {
+                if (p.length == 0) {
+                    stopService(new Intent(MainActivity.this, AlarmService.class));
+                } else if (MainActivity.visible) {   // Dienst nur aus dem Vordergrund starten (sonst Fehler)
                     Intent svc = new Intent(MainActivity.this, AlarmService.class).setAction("run").putExtra("end", min);
                     if (Build.VERSION.SDK_INT >= 26) startForegroundService(svc); else startService(svc);
                     runOnUiThread(() -> askNotifications());
-                } else {
-                    stopService(new Intent(MainActivity.this, AlarmService.class));
                 }
             } catch (Exception ignored) {
             }

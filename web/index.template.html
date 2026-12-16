@@ -229,6 +229,8 @@
     <div class="chips" id="chips"></div>
     <div class="trow"><label>Minuten<input type="number" inputmode="numeric" min="0" max="120" id="tmin"></label><label>Sekunden<input type="number" inputmode="numeric" min="0" max="59" id="tsec"></label></div>
     <div class="row"><button class="main" id="tok">Übernehmen</button></div>
+    <div class="hint" style="margin-top:10px">Eingegebene Zeit als Vorgabe speichern in:</div>
+    <div class="chips" id="slots"></div>
   </div></div>
 
 <script>
@@ -498,10 +500,24 @@
   function timerReset(pos = 0) { const t = tAt(pos); stopRing(); t.expired = false; t.running = false; t.left = t.set; syncAlarm(); ui(); }
   setInterval(() => { TM.forEach((t, id) => { if (!t.running) return; if (tleft(t) <= 0) finishTimer(t); else { const pos = cfg.ord.indexOf(id); if (mode === 'timer' && pos < cfg.n) tshow(pos); } }); }, 100);
 
+  // Timer-Zustand überlebt einen Neustart der App (Endzeiten sind absolut)
+  function saveTimers() { try { localStorage.setItem('kaffeeuhr-timers', JSON.stringify(TM.map(t => ({ set:t.set, left:t.left, running:t.running, end:t.end, expired:t.expired })))); } catch(e){} }
+  try {
+    const sv = JSON.parse(localStorage.getItem('kaffeeuhr-timers') || 'null');
+    if (Array.isArray(sv)) sv.slice(0, 3).forEach((x, i) => {
+      if (!x || !(x.set >= 1 && x.set <= 7200)) return;
+      const t = TM[i]; t.set = x.set; t.left = x.left >= 0 && x.left <= x.set ? x.left : x.set; t.expired = !!x.expired;
+      if (x.running && x.end > Date.now()) { t.running = true; t.end = x.end; }
+      else if (x.running) { t.left = 0; t.expired = true; }
+    });
+  } catch(e){}
+  const needN = () => Math.max(1, ...TM.map((t, id) => t.running ? cfg.ord.indexOf(id) + 1 : 0));   // so viele Plätze, dass alle laufenden Timer sichtbar sind
+  if (TM.some(t => t.running)) { mode = 'timer'; cfg.n = Math.max(cfg.n, needN()); }
   // ---------- Oberfläche ----------
   function ui() {
     document.documentElement.classList.toggle('timer', mode === 'timer');
     ensureDial();
+    saveTimers();
     document.body.classList.toggle('multi', mode === 'timer' && cfg.n > 1);
     document.body.classList.toggle('n3', mode === 'timer' && cfg.n > 2);
     document.body.classList.toggle('n2', mode === 'timer' && cfg.n === 2);
@@ -575,6 +591,17 @@
       b.onclick = () => { setTime(sec, u); closeSheet(); };
       $('chips').appendChild(b);
     });
+    const slots = $('slots'); slots.innerHTML = '';
+    for (let i = 0; i < 6; i++) {
+      const b = document.createElement('button'); b.textContent = 'Platz ' + (i + 1);
+      b.onclick = () => {
+        const sec = (+$('tmin').value || 0) * 60 + (+$('tsec').value || 0), m = sec / 60;
+        if (!(m >= 0.1 && m <= 120)) return;
+        cfg.tpre[i] = Math.round(m * 1000) / 1000; saveCfg(); $('tp' + i).value = cfg.tpre[i];
+        b.textContent = '✓ ' + tfmt(Math.round(cfg.tpre[i] * 60)); setTimeout(() => openTime(pos), 700);
+      };
+      slots.appendChild(b);
+    }
     openSheet('tdlg');
   }
 
@@ -797,7 +824,7 @@
   }
   // Taste „Timer“: Kaffee → 1 Timer → 2 → 3 → Kaffee
   $('mode').onclick = () => {
-    if (mode !== 'timer') { mode = 'timer'; cfg.n = 1; micPause(); }
+    if (mode !== 'timer') { mode = 'timer'; cfg.n = needN(); micPause(); }
     else if (cfg.n < 3) cfg.n++;
     else { mode = 'coffee'; micBack(); }
     saveCfg(); ui();
@@ -857,7 +884,9 @@
     setErr(''); calib = { max:DB_MIN, end:performance.now() + 2000 };
     $('auto').textContent = 'Messe Hintergrund … (2 s, alles aus)';
   };
+  window.addEventListener('pagehide', saveTimers);
   document.addEventListener('visibilitychange', async () => {
+    if (document.visibilityState !== 'visible') saveTimers();
     if (document.visibilityState === 'visible') syncAlarm();
     if (document.visibilityState !== 'visible' || !listening) return;
     try { if (navigator.wakeLock) wake = await navigator.wakeLock.request('screen'); } catch(e){}

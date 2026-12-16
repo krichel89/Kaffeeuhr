@@ -25,6 +25,7 @@ public class AlarmService extends Service {
     static final String CHANNEL = "timer_alarm2";
     static final String CHANNEL_RUN = "timer_run";
     private boolean ringing = false;
+    private Notification lastRing = null;
     private long end = 0;
     private MediaPlayer mp;
     private PowerManager.WakeLock wl;
@@ -39,8 +40,15 @@ public class AlarmService extends Service {
         String act = intent == null ? "ring" : String.valueOf(intent.getAction());
         if (act.equals("stop")) { stopSelf(); return START_NOT_STICKY; }
         if (act.equals("quiet")) { if (ringing || end == 0) stopSelf(); return START_NOT_STICKY; }
-        if (act.equals("run")) { runMode(intent.getLongExtra("end", 0)); return START_NOT_STICKY; }
-        if (ringing) return START_NOT_STICKY;
+        // Wer startForegroundService() ruft, verlangt startForeground() – sonst stürzt die App ab
+        if (act.equals("run")) {
+            if (ringing && lastRing != null) { try { startForeground(AlarmReceiver.NOTIF_ID, lastRing); } catch (Exception e) { stopSelf(); } return START_NOT_STICKY; }
+            runMode(intent.getLongExtra("end", 0)); return START_NOT_STICKY;
+        }
+        if (ringing) {
+            if (lastRing != null) { try { startForeground(AlarmReceiver.NOTIF_ID, lastRing); } catch (Exception e) { stopSelf(); } }
+            return START_NOT_STICKY;
+        }
         ringing = true;
         NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
         Intent open = new Intent(this, MainActivity.class)
@@ -66,6 +74,7 @@ public class AlarmService extends Service {
                 .setFullScreenIntent(pi, true)
                 .setOngoing(true);
         Notification n = b.build();
+        lastRing = n;
         try {
             if (Build.VERSION.SDK_INT >= 29) {
                 startForeground(AlarmReceiver.NOTIF_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
@@ -74,6 +83,7 @@ public class AlarmService extends Service {
             }
         } catch (Exception e) {
             nm.notify(AlarmReceiver.NOTIF_ID, n);
+            ringing = false; stopSelf(); return START_NOT_STICKY;
         }
         try {
             PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
@@ -138,7 +148,7 @@ public class AlarmService extends Service {
             if (Build.VERSION.SDK_INT >= 29) startForeground(AlarmReceiver.NOTIF_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
             else startForeground(AlarmReceiver.NOTIF_ID, n);
         } catch (Exception e) {
-            nm.notify(AlarmReceiver.NOTIF_ID, n);
+            stopSelf(); return;
         }
         // Zusätzlich zum Systemwecker: selbst klingeln, falls die App nicht im Vordergrund ist
         h.removeCallbacksAndMessages(null);
