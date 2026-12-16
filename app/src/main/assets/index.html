@@ -132,6 +132,9 @@
   input[type=number] { width:100%; margin-top:3px; background:var(--card); color:var(--fg); border:1px solid var(--line);
     border-radius:10px; padding:10px; font-size:18px; font-variant-numeric:tabular-nums; }
   .hint { color:var(--dim); font-size:13px; margin:2px 2px 0; }
+  .rlist { max-height:36vh; overflow-y:auto; margin:6px 0; border:1px solid var(--line); border-radius:10px; }
+  .rlist button { display:block; width:100%; text-align:left; padding:10px 12px; font-size:15px; border:0; border-bottom:1px solid var(--line); border-radius:0; background:transparent; }
+  .rlist button.sel { color:var(--accent, #ff9a7a); font-weight:700; }
   .prof { font-size:14px; color:var(--dim); margin:6px 2px; }
   .prof b { color:var(--ok); font-weight:700; }
   .ver { text-align:center; color:var(--dim); font-size:13px; margin:14px 0 4px; }
@@ -198,6 +201,8 @@
       <div class="prow"><label style="flex-direction:row;gap:8px;align-items:center"><input type="checkbox" id="vib"> Vibration</label></div>
       <div class="row" id="ringrow" style="display:none"><button id="ringpick">Ton wählen</button><button id="ringdef">Altes Telefon</button></div>
       <div class="hint" id="ringname"></div>
+      <div class="rlist" id="rlist" style="display:none"></div>
+      <div class="hint" id="crashbox" style="display:none"></div>
 
       <div class="sec">Anlernen</div>
       <ol>
@@ -415,10 +420,26 @@
 
   // Brücke zur Android-App: Alarm, der auch im Hintergrund / bei gesperrtem Bildschirm klingelt
   const BR = window.KaffeeBridge || null;
+  try { const c = BR && BR.getCrash ? BR.getCrash() : ''; if (c) { const cb = $('crashbox'); cb.style.display = ''; cb.textContent = 'Letzter Absturz: ' + c; cb.onclick = () => { try { BR.clearCrash(); } catch(e){} cb.style.display = 'none'; }; } } catch(e){}
   window.ringChanged = () => { micBack(); try { $('ringname').textContent = 'Ton: ' + BR.getRingName(); } catch(e){} };
   if (BR) { try { $('ringrow').style.display = ''; BR.setVibrate(!!cfg.vib); ringChanged(); } catch(e){} }
-  $('ringpick').onclick = () => { micPause(); try { BR.pickRing(); } catch(e){} };
-  $('ringdef').onclick = () => { try { BR.resetRing(); ringChanged(); } catch(e){} };
+  // Klingeltöne direkt in der App auswählen (ohne fremdes Auswahlfenster) und kurz anspielen
+  $('ringpick').onclick = () => {
+    const box = $('rlist');
+    if (box.style.display !== 'none') { box.style.display = 'none'; try { BR.stopPreview(); } catch(e){} return; }
+    let list = []; try { list = JSON.parse(BR.listRings()); } catch(e){}
+    box.innerHTML = '';
+    if (!list.length) { box.textContent = 'Keine Töne gefunden.'; }
+    const cur = (() => { try { return BR.getRingUri(); } catch(e) { return ''; } })();
+    list.forEach(r => {
+      const b = document.createElement('button'); b.textContent = r.t; if (r.u === cur) b.className = 'sel';
+      b.onclick = () => { try { BR.setRing(r.u); BR.previewRing(r.u); } catch(e){}
+        box.querySelectorAll('button').forEach(x => x.className = ''); b.className = 'sel'; ringChanged(); };
+      box.appendChild(b);
+    });
+    box.style.display = '';
+  };
+  $('ringdef').onclick = () => { try { BR.setRing(''); BR.stopPreview(); $('rlist').style.display = 'none'; ringChanged(); } catch(e){} };
   $('vib').checked = !!cfg.vib;
   $('vib').onchange = () => { cfg.vib = $('vib').checked; saveCfg(); try { if (BR) BR.setVibrate(cfg.vib); } catch(e){} };
   // meldet der App alle laufenden Endzeiten (leer = keine); während des Klingelns bleibt der Dienst unberührt

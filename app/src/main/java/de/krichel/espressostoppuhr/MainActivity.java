@@ -44,6 +44,15 @@ public class MainActivity extends Activity {
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     }
 
+    private android.media.MediaPlayer preview;
+    private final android.os.Handler previewH = new android.os.Handler(android.os.Looper.getMainLooper());
+
+    private void stopPreviewNow() {
+        previewH.removeCallbacksAndMessages(null);
+        try { if (preview != null) { preview.stop(); preview.release(); } } catch (Exception ignored) { }
+        preview = null;
+    }
+
     private PendingIntent alarmIntent(int i) {
         return PendingIntent.getBroadcast(this, 10 + i, new Intent(this, AlarmReceiver.class),
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
@@ -98,6 +107,71 @@ public class MainActivity extends Activity {
                 }
             } catch (Exception ignored) {
             }
+        }
+
+        // Töne des Geräts (Wecker, Klingelton, Benachrichtigung) als JSON [{t:Titel,u:Uri}]
+        @JavascriptInterface
+        public String listRings() {
+            org.json.JSONArray a = new org.json.JSONArray();
+            try {
+                android.media.RingtoneManager rm = new android.media.RingtoneManager(MainActivity.this);
+                rm.setType(android.media.RingtoneManager.TYPE_ALARM | android.media.RingtoneManager.TYPE_RINGTONE
+                        | android.media.RingtoneManager.TYPE_NOTIFICATION);
+                android.database.Cursor c = rm.getCursor();
+                int n = 0;
+                while (c != null && c.moveToNext() && n < 300) {
+                    org.json.JSONObject o = new org.json.JSONObject();
+                    o.put("t", c.getString(android.media.RingtoneManager.TITLE_COLUMN_INDEX));
+                    o.put("u", rm.getRingtoneUri(c.getPosition()).toString());
+                    a.put(o); n++;
+                }
+            } catch (Exception ignored) {
+            }
+            return a.toString();
+        }
+
+        @JavascriptInterface
+        public String getRingUri() {
+            return getSharedPreferences("kaffeeuhr", MODE_PRIVATE).getString("ring_uri", "");
+        }
+
+        @JavascriptInterface
+        public void setRing(String uri) {
+            getSharedPreferences("kaffeeuhr", MODE_PRIVATE).edit().putString("ring_uri", uri == null ? "" : uri).apply();
+        }
+
+        @JavascriptInterface
+        public void previewRing(String uri) {
+            runOnUiThread(() -> {
+                try {
+                    stopPreviewNow();
+                    preview = new android.media.MediaPlayer();
+                    preview.setAudioAttributes(new android.media.AudioAttributes.Builder()
+                            .setUsage(android.media.AudioAttributes.USAGE_ALARM)
+                            .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION).build());
+                    preview.setDataSource(MainActivity.this, Uri.parse(uri));
+                    preview.prepare();
+                    preview.start();
+                    previewH.postDelayed(MainActivity.this::stopPreviewNow, 4000);
+                } catch (Exception e) {
+                    stopPreviewNow();
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void stopPreview() {
+            runOnUiThread(MainActivity.this::stopPreviewNow);
+        }
+
+        @JavascriptInterface
+        public String getCrash() {
+            return getSharedPreferences("kaffeeuhr", MODE_PRIVATE).getString("crash", "");
+        }
+
+        @JavascriptInterface
+        public void clearCrash() {
+            getSharedPreferences("kaffeeuhr", MODE_PRIVATE).edit().remove("crash").apply();
         }
 
         @JavascriptInterface
@@ -222,6 +296,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onPause() {
+        stopPreviewNow();
         visible = false;
         super.onPause();
     }
@@ -229,6 +304,19 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        // Absturzbericht merken und beim nächsten Start in den Einstellungen anzeigen
+        final Thread.UncaughtExceptionHandler prevH = Thread.getDefaultUncaughtExceptionHandler();
+        Thread.setDefaultUncaughtExceptionHandler((th, ex) -> {
+            try {
+                StringBuilder sb = new StringBuilder(ex.toString());
+                StackTraceElement[] st = ex.getStackTrace();
+                for (int i = 0; i < st.length && i < 6; i++) sb.append(" | ").append(st[i]);
+                if (ex.getCause() != null) sb.append(" | Ursache: ").append(ex.getCause());
+                getSharedPreferences("kaffeeuhr", MODE_PRIVATE).edit().putString("crash", sb.toString()).commit();
+            } catch (Throwable ignored) {
+            }
+            if (prevH != null) prevH.uncaughtException(th, ex);
+        });
         handleIntent(getIntent());
         // Bildschirm bleibt an, solange die App offen ist
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
@@ -260,6 +348,14 @@ public class MainActivity extends Activity {
                 .build();
 
         web.setWebViewClient(new WebViewClient() {
+            @Override
+            public boolean onRenderProcessGone(WebView view, android.webkit.RenderProcessGoneDetail detail) {
+                // Absturz des WebView-Prozesses: App nicht mitreißen, Seite neu aufbauen (Timer sind gespeichert)
+                try { getSharedPreferences("kaffeeuhr", MODE_PRIVATE).edit().putString("crash", "WebView-Prozess beendet (Absturz=" + detail.didCrash() + ")").commit(); } catch (Exception ignored) { }
+                runOnUiThread(MainActivity.this::recreate);
+                return true;
+            }
+
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 // nur die eigene Seite laden, keine fremden Adressen (die Seite hat Zugriff auf die Brücke)
