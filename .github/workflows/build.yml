@@ -1,6 +1,6 @@
 name: APK bauen
 
-# main: Test-APK als Artefakt. Tag "v…": zusätzlich ein GitHub-Release mit der APK.
+# main: APK als Artefakt. Tag "v…" (auch über "Releases > Draft a new release"): APK ans Release hängen.
 # Beides in einem Workflow, damit die Laufnummer (= versionCode) immer steigt.
 on:
   push:
@@ -41,11 +41,18 @@ jobs:
           name: kaffeeuhr-apk
           path: Kaffeeuhr.apk
 
-      - name: Release anlegen
+      - name: Release füllen
         if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
         run: |
-          cp Kaffeeuhr.apk "Kaffeeuhr-$TAG.apk"
-          gh release create "$TAG" "Kaffeeuhr-$TAG.apk" --title "Kaffeeuhr ${TAG#v}" --notes-file "release-notes/$TAG.md"
+          APK="Kaffeeuhr-$TAG.apk"; NOTES="release-notes/$TAG.md"
+          cp Kaffeeuhr.apk "$APK"
+          # Auf GitHub von Hand angelegt? Dann nur ergänzen, sonst neu anlegen
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$APK" --clobber
+            gh release edit "$TAG" --title "Kaffeeuhr ${TAG#v}" --notes-file "$NOTES"
+          else
+            gh release create "$TAG" "$APK" --title "Kaffeeuhr ${TAG#v}" --notes-file "$NOTES"
+          fi
