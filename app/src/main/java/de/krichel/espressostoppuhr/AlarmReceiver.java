@@ -13,20 +13,19 @@ import android.net.Uri;
 import android.os.Build;
 
 // Wird vom Wecker des Systems gerufen, wenn der Timer abläuft. Ist die App im Vordergrund,
-// klingelt die Seite selbst; sonst kommt eine Benachrichtigung mit dem Telefon-Klingelton.
+// löst die Seite das Klingeln aus; sonst der AlarmService. Die Benachrichtigung ist nur die Notlösung.
 public class AlarmReceiver extends BroadcastReceiver {
     static final String CHANNEL = "timer_alarm";
-    static final int NOTIF_ID = 1;
+    static final int NOTIF_ID = 3;
 
     @Override
     @SuppressWarnings("deprecation")
     public void onReceive(Context ctx, Intent intent) {
         if (MainActivity.visible) return;
         try {
-            Intent svc = new Intent(ctx, AlarmService.class);
-            if (Build.VERSION.SDK_INT >= 26) ctx.startForegroundService(svc); else ctx.startService(svc);
+            AlarmService.startForegroundAction(ctx, AlarmService.intent(ctx, AlarmService.RING));
             return;
-        } catch (Exception ignored) {
+        } catch (RuntimeException ignored) {
             // Fallback: Benachrichtigung mit Ton
         }
         NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
