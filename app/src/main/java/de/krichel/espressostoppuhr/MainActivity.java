@@ -20,6 +20,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.util.Log;
 import android.view.WindowManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.PermissionRequest;
@@ -141,7 +142,8 @@ public class MainActivity extends Activity {
                             .put("t", c.getString(RingtoneManager.TITLE_COLUMN_INDEX))
                             .put("u", rm.getRingtoneUri(c.getPosition()).toString()));
                 }
-            } catch (Exception ignored) {
+            } catch (Exception e) {
+                Log.w("Kaffeeuhr", "Tonliste nicht lesbar", e);
             }
             return a.toString();
         }

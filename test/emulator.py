@@ -99,11 +99,18 @@ time.sleep(2)
 js("document.getElementById('dclose').click()")
 print('Status:', js("document.getElementById('status').textContent"), '| Mikrofonfehler:', js("document.getElementById('err').textContent"))
 
+wait(lambda: js("JSON.parse(KaffeeBridge.listRings()).length"), 60)     # frisch gestarteter Emulator liest die Töne erst ein
 rings = js("JSON.parse(KaffeeBridge.listRings()).length")
+if not rings:
+    print(sh('logcat', '-d', '-s', 'Kaffeeuhr', 'RingtoneManager')[-3000:])
+    print(sh('content', 'query', '--uri', 'content://media/internal/audio/media', '--projection', 'title:is_alarm:is_ringtone')[:800])
+    print(sh('ls', '/system/media/audio', '/product/media/audio')[:500])
 check('Tonliste lesbar', rings > 0, f'{rings} Töne')
 js("document.getElementById('gear').click()"); time.sleep(.5)
-click('ringpick'); time.sleep(1); js("document.querySelector('#rlist button').click()"); time.sleep(1.5)
-check('Ton antippen spielt Vorschau, App lebt', bool(pid()) and ringing(), js("document.getElementById('ringname').textContent"))
+click('ringpick'); time.sleep(1)
+if rings:
+    js("document.querySelector('#rlist button').click()")
+    check('Ton antippen spielt Vorschau, App lebt', wait(ringing, 3) and bool(pid()), js("document.getElementById('ringname').textContent"))
 click('ringdef'); time.sleep(.5); click('dclose'); time.sleep(1)
 
 for _ in range(3):
