@@ -3,18 +3,27 @@ package de.krichel.espressostoppuhr;
 import android.Manifest;
 import android.app.Activity;
 import android.app.AlarmManager;
-import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
+import android.database.Cursor;
 import android.graphics.Color;
+import android.media.AudioAttributes;
+import android.media.AudioManager;
+import android.media.MediaPlayer;
+import android.media.RingtoneManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.view.WindowManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.PermissionRequest;
+import android.webkit.RenderProcessGoneDetail;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
@@ -24,11 +33,15 @@ import android.webkit.WebViewClient;
 
 import androidx.webkit.WebViewAssetLoader;
 
+import org.json.JSONArray;
+import org.json.JSONObject;
+
 public class MainActivity extends Activity {
 
     private static final int REQ_AUDIO = 1;
     private static final int REQ_NOTIF = 2;
-    private static final int REQ_RING = 3;
+    private static final int TIMERS = 3;
+    private static boolean crashHandlerSet = false;
     static volatile boolean visible = false;   // App ist im Vordergrund: dann klingelt die Seite selbst
     private boolean askedNotif = false;
     private WebView web;
@@ -39,17 +52,16 @@ public class MainActivity extends Activity {
         return checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED;
     }
 
-    private PendingIntent alarmIntent() {
-        return PendingIntent.getBroadcast(this, 1, new Intent(this, AlarmReceiver.class),
-                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+    private SharedPreferences prefs() {
+        return getSharedPreferences("kaffeeuhr", MODE_PRIVATE);
     }
 
-    private android.media.MediaPlayer preview;
-    private final android.os.Handler previewH = new android.os.Handler(android.os.Looper.getMainLooper());
+    private MediaPlayer preview;
+    private final Handler previewH = new Handler(Looper.getMainLooper());
 
     private void stopPreviewNow() {
         previewH.removeCallbacksAndMessages(null);
-        try { if (preview != null) { preview.stop(); preview.release(); } } catch (Exception ignored) { }
+        if (preview != null) preview.release();
         preview = null;
     }
 
@@ -66,64 +78,68 @@ public class MainActivity extends Activity {
 
     // Brücke zur Seite: Timer-Alarm, der auch bei geschlossenem Bildschirm und im Hintergrund klingelt
     public class Bridge {
-        @JavascriptInterface
-        public void setAlarm(String ms) {
-            try {
-                long at = Long.parseLong(ms);
-                AlarmManager am = (AlarmManager) getSystemService(Context.ALARM_SERVICE);
-                am.setAlarmClock(new AlarmManager.AlarmClockInfo(at, showIntent()), alarmIntent());
-            } catch (Exception ignored) {
-            }
-            try {
-                Intent svc = new Intent(MainActivity.this, AlarmService.class).setAction("run").putExtra("end", Long.parseLong(ms));
-                if (Build.VERSION.SDK_INT >= 26) startForegroundService(svc); else startService(svc);
-            } catch (Exception ignored) {
-            }
-            runOnUiThread(() -> askNotifications());
-        }
-
         // Endzeiten aller laufenden Timer (ms, kommagetrennt, leer = keine)
         @JavascriptInterface
         public void setAlarms(String csv) {
+            long[] ends;
             try {
-                AlarmManager am = (AlarmManager) getSystemService(Context.ALARM_SERVICE);
-                am.cancel(alarmIntent());
-                String[] p = csv == null || csv.trim().isEmpty() ? new String[0] : csv.split(",");
-                long min = Long.MAX_VALUE;
-                for (int i = 0; i < 2; i++) {
-                    am.cancel(alarmIntent(i));
-                    if (i < p.length) {
-                        long at = Long.parseLong(p[i].trim());
-                        am.setAlarmClock(new AlarmManager.AlarmClockInfo(at, showIntent()), alarmIntent(i));
-                        min = Math.min(min, at);
-                    }
-                }
-                if (p.length == 0) {
-                    stopService(new Intent(MainActivity.this, AlarmService.class));
-                } else if (MainActivity.visible) {   // Dienst nur aus dem Vordergrund starten (sonst Fehler)
-                    Intent svc = new Intent(MainActivity.this, AlarmService.class).setAction("run").putExtra("end", min);
-                    if (Build.VERSION.SDK_INT >= 26) startForegroundService(svc); else startService(svc);
-                    runOnUiThread(() -> askNotifications());
-                }
-            } catch (Exception ignored) {
+                String[] p = csv == null || csv.isEmpty() ? new String[0] : csv.split(",");
+                ends = new long[Math.min(p.length, TIMERS)];
+                for (int i = 0; i < ends.length; i++) ends[i] = Long.parseLong(p[i]);
+            } catch (NumberFormatException e) {
+                return;
             }
+            AlarmManager am = getSystemService(AlarmManager.class);
+            for (int i = 0; i < TIMERS; i++) {
+                am.cancel(alarmIntent(i));
+                if (i >= ends.length) continue;
+                try {
+                    am.setAlarmClock(new AlarmManager.AlarmClockInfo(ends[i], showIntent()), alarmIntent(i));
+                } catch (SecurityException e) {      // Recht "Wecker und Erinnerungen" entzogen: der Dienst klingelt trotzdem
+                    prefs().edit().putString("crash", "Wecker-Recht fehlt: " + e.getMessage()).apply();
+                }
+            }
+            if (ends.length == 0) {
+                AlarmService.send(MainActivity.this, AlarmService.IDLE);
+            } else if (visible) {                    // Vordergrunddienst nur aus dem Vordergrund starten
+                AlarmService.startForegroundAction(MainActivity.this,
+                        AlarmService.intent(MainActivity.this, AlarmService.RUN).putExtra("ends", ends));
+                runOnUiThread(MainActivity.this::askNotifications);
+            }
+        }
+
+        @JavascriptInterface
+        public void ringNow() {
+            getSystemService(AudioManager.class).setMode(AudioManager.MODE_NORMAL);
+            try {
+                AlarmService.startForegroundAction(MainActivity.this,
+                        AlarmService.intent(MainActivity.this, AlarmService.RING));
+            } catch (IllegalStateException ignored) {   // gerade in den Hintergrund gewechselt: der Wecker übernimmt
+            }
+        }
+
+        @JavascriptInterface
+        public void ringStop() {
+            AlarmService.send(MainActivity.this, AlarmService.STOP);
+            runOnUiThread(() -> getWindow().clearFlags(LOCKSCREEN_FLAGS));
+        }
+
+        @JavascriptInterface
+        public boolean isRinging() {
+            return AlarmService.isRinging();
         }
 
         // Töne des Geräts (Wecker, Klingelton, Benachrichtigung) als JSON [{t:Titel,u:Uri}]
         @JavascriptInterface
         public String listRings() {
-            org.json.JSONArray a = new org.json.JSONArray();
-            try {
-                android.media.RingtoneManager rm = new android.media.RingtoneManager(MainActivity.this);
-                rm.setType(android.media.RingtoneManager.TYPE_ALARM | android.media.RingtoneManager.TYPE_RINGTONE
-                        | android.media.RingtoneManager.TYPE_NOTIFICATION);
-                android.database.Cursor c = rm.getCursor();
-                int n = 0;
-                while (c != null && c.moveToNext() && n < 300) {
-                    org.json.JSONObject o = new org.json.JSONObject();
-                    o.put("t", c.getString(android.media.RingtoneManager.TITLE_COLUMN_INDEX));
-                    o.put("u", rm.getRingtoneUri(c.getPosition()).toString());
-                    a.put(o); n++;
+            JSONArray a = new JSONArray();
+            RingtoneManager rm = new RingtoneManager(getApplicationContext());
+            rm.setType(RingtoneManager.TYPE_ALARM | RingtoneManager.TYPE_RINGTONE | RingtoneManager.TYPE_NOTIFICATION);
+            try (Cursor c = rm.getCursor()) {
+                while (c != null && c.moveToNext() && a.length() < 300) {
+                    a.put(new JSONObject()
+                            .put("t", c.getString(RingtoneManager.TITLE_COLUMN_INDEX))
+                            .put("u", rm.getRingtoneUri(c.getPosition()).toString()));
                 }
             } catch (Exception ignored) {
             }
@@ -132,23 +148,33 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public String getRingUri() {
-            return getSharedPreferences("kaffeeuhr", MODE_PRIVATE).getString("ring_uri", "");
+            return prefs().getString("ring_uri", "");
         }
 
         @JavascriptInterface
         public void setRing(String uri) {
-            getSharedPreferences("kaffeeuhr", MODE_PRIVATE).edit().putString("ring_uri", uri == null ? "" : uri).apply();
+            prefs().edit().putString("ring_uri", uri == null ? "" : uri).apply();
+        }
+
+        @JavascriptInterface
+        public String getRingName() {
+            String u = getRingUri();
+            try {
+                if (!u.isEmpty()) return RingtoneManager.getRingtone(MainActivity.this, Uri.parse(u)).getTitle(MainActivity.this);
+            } catch (RuntimeException ignored) {
+            }
+            return "Altes Telefon";
         }
 
         @JavascriptInterface
         public void previewRing(String uri) {
             runOnUiThread(() -> {
+                stopPreviewNow();
                 try {
-                    stopPreviewNow();
-                    preview = new android.media.MediaPlayer();
-                    preview.setAudioAttributes(new android.media.AudioAttributes.Builder()
-                            .setUsage(android.media.AudioAttributes.USAGE_ALARM)
-                            .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION).build());
+                    preview = new MediaPlayer();
+                    preview.setAudioAttributes(new AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_ALARM)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build());
                     preview.setDataSource(MainActivity.this, Uri.parse(uri));
                     preview.prepare();
                     preview.start();
@@ -165,91 +191,32 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
+        public void setVibrate(boolean on) {
+            prefs().edit().putBoolean("vib", on).apply();
+        }
+
+        @JavascriptInterface
         public String getCrash() {
-            return getSharedPreferences("kaffeeuhr", MODE_PRIVATE).getString("crash", "");
+            return prefs().getString("crash", "");
         }
 
         @JavascriptInterface
         public void clearCrash() {
-            getSharedPreferences("kaffeeuhr", MODE_PRIVATE).edit().remove("crash").apply();
-        }
-
-        @JavascriptInterface
-        public void pickRing() {
-            runOnUiThread(() -> {
-                try {
-                    String cur = getSharedPreferences("kaffeeuhr", MODE_PRIVATE).getString("ring_uri", "");
-                    Intent i = new Intent(android.media.RingtoneManager.ACTION_RINGTONE_PICKER)
-                            .putExtra(android.media.RingtoneManager.EXTRA_RINGTONE_TYPE,
-                                    android.media.RingtoneManager.TYPE_ALARM | android.media.RingtoneManager.TYPE_RINGTONE)
-                            .putExtra(android.media.RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, false)
-                            .putExtra(android.media.RingtoneManager.EXTRA_RINGTONE_TITLE, "Timer-Klingelton");
-                    if (!cur.isEmpty()) i.putExtra(android.media.RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, Uri.parse(cur));
-                    ((android.media.AudioManager) getSystemService(Context.AUDIO_SERVICE)).setMode(android.media.AudioManager.MODE_NORMAL);
-                    startActivityForResult(i, REQ_RING);
-                } catch (Exception ignored) {
-                }
-            });
-        }
-
-        @JavascriptInterface
-        public void resetRing() {
-            getSharedPreferences("kaffeeuhr", MODE_PRIVATE).edit().putString("ring_uri", "").apply();
-        }
-
-        @JavascriptInterface
-        public String getRingName() {
-            try {
-                String u = getSharedPreferences("kaffeeuhr", MODE_PRIVATE).getString("ring_uri", "");
-                if (u.isEmpty()) return "Altes Telefon";
-                return android.media.RingtoneManager.getRingtone(MainActivity.this, Uri.parse(u)).getTitle(MainActivity.this);
-            } catch (Exception e) {
-                return "Altes Telefon";
-            }
-        }
-
-        @JavascriptInterface
-        public void setVibrate(boolean on) {
-            getSharedPreferences("kaffeeuhr", MODE_PRIVATE).edit().putBoolean("vib", on).apply();
-        }
-
-        @JavascriptInterface
-        public void ringNow() {
-            try {
-                ((android.media.AudioManager) getSystemService(Context.AUDIO_SERVICE)).setMode(android.media.AudioManager.MODE_NORMAL);
-                Intent svc = new Intent(MainActivity.this, AlarmService.class);
-                if (Build.VERSION.SDK_INT >= 26) startForegroundService(svc); else startService(svc);
-            } catch (Exception ignored) {
-            }
-        }
-
-        @JavascriptInterface
-        public void ringStop() {
-            try { stopService(new Intent(MainActivity.this, AlarmService.class)); } catch (Exception ignored) { }
+            prefs().edit().remove("crash").apply();
         }
 
         @JavascriptInterface
         public void setBars(String hex) {
-            try {
-                final int c = Color.parseColor(hex);
-                runOnUiThread(() -> {
-                    getWindow().setStatusBarColor(c);
-                    getWindow().setNavigationBarColor(c);
-                    if (web != null) web.setBackgroundColor(c);
-                });
-            } catch (Exception ignored) {
-            }
+            final int c;
+            try { c = Color.parseColor(hex); } catch (IllegalArgumentException e) { return; }
+            runOnUiThread(() -> setBarColor(c));
         }
+    }
 
-        @JavascriptInterface
-        public void cancelAlarm() {
-            try {
-                AlarmManager am = (AlarmManager) getSystemService(Context.ALARM_SERVICE);
-                am.cancel(alarmIntent());
-            } catch (Exception ignored) {
-            }
-            try { stopService(new Intent(MainActivity.this, AlarmService.class)); } catch (Exception ignored) { }
-        }
+    private void setBarColor(int c) {
+        getWindow().setStatusBarColor(c);
+        getWindow().setNavigationBarColor(c);
+        web.setBackgroundColor(c);
     }
 
     private void askNotifications() {
@@ -261,24 +228,18 @@ public class MainActivity extends Activity {
         }
     }
 
-    // Start über die Alarm-Benachrichtigung: über dem Sperrbildschirm anzeigen
-    private void handleIntent(Intent i) {
-        if (i != null && i.getBooleanExtra("alarm", false)) {
-            getWindow().addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED
-                    | WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON);
-        }
-    }
+    @SuppressWarnings("deprecation")
+    private static final int LOCKSCREEN_FLAGS =
+            WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED | WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON;
 
-    @Override
-    protected void onActivityResult(int code, int result, Intent data) {
-        super.onActivityResult(code, result, data);
-        if (code == REQ_RING) {
-            if (result == RESULT_OK && data != null) {
-                Uri u = data.getParcelableExtra(android.media.RingtoneManager.EXTRA_RINGTONE_PICKED_URI);
-                if (u != null) getSharedPreferences("kaffeeuhr", MODE_PRIVATE).edit().putString("ring_uri", u.toString()).apply();
-            }
-            if (web != null) web.evaluateJavascript("window.ringChanged&&ringChanged()", null);
-        }
+    // "alarm": vom System über dem Sperrbildschirm geöffnet, es klingelt weiter bis "Stopp" (dann fallen die Rechte wieder weg).
+    // "stopRing": Benachrichtigung angetippt, das beendet das Klingeln.
+    private void handleIntent(Intent i) {
+        if (i == null) return;
+        if (i.getBooleanExtra("alarm", false) && AlarmService.isRinging()) getWindow().addFlags(LOCKSCREEN_FLAGS);
+        if (i.getBooleanExtra("stopRing", false)) AlarmService.send(this, AlarmService.STOP);
+        i.removeExtra("alarm");
+        i.removeExtra("stopRing");
     }
 
     @Override
@@ -291,7 +252,6 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         visible = true;
-        try { startService(new Intent(this, AlarmService.class).setAction("quiet")); } catch (Exception ignored) { }
     }
 
     @Override
@@ -301,22 +261,28 @@ public class MainActivity extends Activity {
         super.onPause();
     }
 
-    @Override
-    protected void onCreate(Bundle savedInstanceState) {
-        super.onCreate(savedInstanceState);
-        // Absturzbericht merken und beim nächsten Start in den Einstellungen anzeigen
-        final Thread.UncaughtExceptionHandler prevH = Thread.getDefaultUncaughtExceptionHandler();
+    // Absturzbericht merken und beim nächsten Start in den Einstellungen anzeigen
+    private static void rememberCrashes(Context app) {
+        if (crashHandlerSet) return;
+        crashHandlerSet = true;
+        final Thread.UncaughtExceptionHandler prev = Thread.getDefaultUncaughtExceptionHandler();
         Thread.setDefaultUncaughtExceptionHandler((th, ex) -> {
             try {
                 StringBuilder sb = new StringBuilder(ex.toString());
                 StackTraceElement[] st = ex.getStackTrace();
                 for (int i = 0; i < st.length && i < 6; i++) sb.append(" | ").append(st[i]);
                 if (ex.getCause() != null) sb.append(" | Ursache: ").append(ex.getCause());
-                getSharedPreferences("kaffeeuhr", MODE_PRIVATE).edit().putString("crash", sb.toString()).commit();
+                app.getSharedPreferences("kaffeeuhr", MODE_PRIVATE).edit().putString("crash", sb.toString()).commit();
             } catch (Throwable ignored) {
             }
-            if (prevH != null) prevH.uncaughtException(th, ex);
+            if (prev != null) prev.uncaughtException(th, ex);
         });
+    }
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        rememberCrashes(getApplicationContext());
         handleIntent(getIntent());
         // Bildschirm bleibt an, solange die App offen ist
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
@@ -328,11 +294,11 @@ public class MainActivity extends Activity {
         }
 
         web = new WebView(this);
-        final int navy = Color.parseColor("#0A1A3C");
-        web.setBackgroundColor(navy);
-        getWindow().setStatusBarColor(navy);
-        getWindow().setNavigationBarColor(navy);
+        setBarColor(Color.parseColor("#0A1A3C"));
         setContentView(web);
+
+        // Fernwartung der Seite nur in Testversionen
+        WebView.setWebContentsDebuggingEnabled((getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0);
 
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
@@ -349,10 +315,10 @@ public class MainActivity extends Activity {
 
         web.setWebViewClient(new WebViewClient() {
             @Override
-            public boolean onRenderProcessGone(WebView view, android.webkit.RenderProcessGoneDetail detail) {
+            public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
                 // Absturz des WebView-Prozesses: App nicht mitreißen, Seite neu aufbauen (Timer sind gespeichert)
-                try { getSharedPreferences("kaffeeuhr", MODE_PRIVATE).edit().putString("crash", "WebView-Prozess beendet (Absturz=" + detail.didCrash() + ")").commit(); } catch (Exception ignored) { }
-                runOnUiThread(MainActivity.this::recreate);
+                prefs().edit().putString("crash", "WebView-Prozess beendet (Absturz=" + detail.didCrash() + ")").apply();
+                recreate();
                 return true;
             }
 

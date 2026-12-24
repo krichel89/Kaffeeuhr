@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'">
 <meta name="theme-color" content="#0a1a3c">
 <meta name="mobile-web-app-capable" content="yes">
 <title>Kaffeeuhr</title>
@@ -50,7 +51,8 @@
   .dial .tk.maj { stroke-width:2.4; opacity:1; }
   .dial text { font-family:var(--serif); text-anchor:middle; }
   .dial .num { fill:#0a1a3c; font-size:16px; font-weight:700; }
-  .dial .pn { font-size:10px; font-weight:700; }
+  .dial .mark { stroke:#c4182b; stroke-width:1.6; stroke-linecap:round; }
+  .dial .markh { fill:#c4182b; }
   .dial .mtxt { fill:#5a6b8c; font-size:13px; }
   .dial .hand { stroke:#0a1a3c; stroke-width:1.5; stroke-linecap:round; }
   .dial .hub { fill:#0a1a3c; }
@@ -127,14 +129,14 @@
   input[type=range] { width:100%; accent-color:var(--acc); height:34px; touch-action:pan-y; }
   .prow { display:flex; align-items:flex-end; gap:8px; margin:6px 0; }
   .prow b { width:30px; height:30px; line-height:30px; margin-bottom:6px; text-align:center; border-radius:8px;
-    background:var(--paper); font-size:18px; }
+    background:var(--paper); color:#c4182b; font-size:18px; }
   .prow label { flex:1; margin:0; font-size:13px; }
   input[type=number] { width:100%; margin-top:3px; background:var(--card); color:var(--fg); border:1px solid var(--line);
     border-radius:10px; padding:10px; font-size:18px; font-variant-numeric:tabular-nums; }
   .hint { color:var(--dim); font-size:13px; margin:2px 2px 0; }
   .rlist { max-height:36vh; overflow-y:auto; margin:6px 0; border:1px solid var(--line); border-radius:10px; }
   .rlist button { display:block; width:100%; text-align:left; padding:10px 12px; font-size:15px; border:0; border-bottom:1px solid var(--line); border-radius:0; background:transparent; }
-  .rlist button.sel { color:var(--accent, #ff9a7a); font-weight:700; }
+  .rlist button.sel { color:var(--acc); font-weight:700; }
   .prof { font-size:14px; color:var(--dim); margin:6px 2px; }
   .prof b { color:var(--ok); font-weight:700; }
   .ver { text-align:center; color:var(--dim); font-size:13px; margin:14px 0 4px; }
@@ -183,12 +185,13 @@
     <div class="db" id="db2">– dB</div>
     <div class="err" id="err2"></div>
     <div class="dscroll">
+      <div class="hint" id="crashbox" style="display:none"></div>
 
-      <div class="sec">Kaffeeuhr: Zeitvorgaben (Zeiger 1–3)</div>
-      <div class="hint">Sekunden, 0 bis 30. Die Zeiger erscheinen für das gerade erkannte Gerät.</div>
-      <div class="prow"><b style="color:#6b0f1a">1</b><label>Mühle<input type="number" inputmode="decimal" step="0.5" min="0" max="30" id="pm0"></label><label>Kaffeemaschine<input type="number" inputmode="decimal" step="0.5" min="0" max="30" id="pc0"></label></div>
-      <div class="prow"><b style="color:#962132">2</b><label>Mühle<input type="number" inputmode="decimal" step="0.5" min="0" max="30" id="pm1"></label><label>Kaffeemaschine<input type="number" inputmode="decimal" step="0.5" min="0" max="30" id="pc1"></label></div>
-      <div class="prow"><b style="color:#c2414f">3</b><label>Mühle<input type="number" inputmode="decimal" step="0.5" min="0" max="30" id="pm2"></label><label>Kaffeemaschine<input type="number" inputmode="decimal" step="0.5" min="0" max="30" id="pc2"></label></div>
+      <div class="sec">Kaffeeuhr: Zeitvorgaben</div>
+      <div class="hint">Sekunden, 0 bis 30. Rote Pfeile am Zifferblatt für das gerade erkannte Gerät; 0 = kein Pfeil.</div>
+      <div class="prow"><b>1</b><label>Mühle<input type="number" inputmode="decimal" step="0.5" min="0" max="30" id="pm0"></label><label>Kaffeemaschine<input type="number" inputmode="decimal" step="0.5" min="0" max="30" id="pc0"></label></div>
+      <div class="prow"><b>2</b><label>Mühle<input type="number" inputmode="decimal" step="0.5" min="0" max="30" id="pm1"></label><label>Kaffeemaschine<input type="number" inputmode="decimal" step="0.5" min="0" max="30" id="pc1"></label></div>
+      <div class="prow"><b>3</b><label>Mühle<input type="number" inputmode="decimal" step="0.5" min="0" max="30" id="pm2"></label><label>Kaffeemaschine<input type="number" inputmode="decimal" step="0.5" min="0" max="30" id="pc2"></label></div>
 
       <div class="sec">Timer-Vorgaben</div>
       <div class="hint">Minuten, 0,1 bis 120 (4,5 = 4:30). Sie erscheinen beim Antippen der Zeit im Timer.</div>
@@ -202,7 +205,6 @@
       <div class="row" id="ringrow" style="display:none"><button id="ringpick">Ton wählen</button><button id="ringdef">Altes Telefon</button></div>
       <div class="hint" id="ringname"></div>
       <div class="rlist" id="rlist" style="display:none"></div>
-      <div class="hint" id="crashbox" style="display:none"></div>
 
       <div class="sec">Anlernen</div>
       <ol>
@@ -245,10 +247,8 @@
   const KEYS = ['mill', 'mach'];
   const NAME = { mill:'Mühle', mach:'Kaffeemaschine' };
   const SHORT = { mill:'Mü', mach:'Ma' };
-  const PCOL = ['#6b0f1a', '#962132', '#c2414f'];   // Zeiger 1–3: Dunkelrottöne
   const SCALE = 30;                                  // Sekunden pro Umlauf
   const MIN_DUR = 0.8;      // kürzere Geräusche gelten als Störung
-  const START_DELAY = 120;  // ms passender Klang bis Start (Start wird zurückdatiert)
   const TRAIN_MS = 4000, TRAIN_MIN_FRAMES = 40;
   const DB_MIN = -80, NB = 20, ALPHA = 0.25, RUN_TOL = 1.5;
   const MISS_MAX = 0.1;     // höchstens 10 % der Prüfzeit darf der Klang aussetzen (Husten, Sprache fallen durch)
@@ -274,16 +274,15 @@
   const saveProf = () => { try { localStorage.setItem('espresso-prof', JSON.stringify(prof)); } catch(e){} };
 
   let ctx=null, analyser=null, stream=null, tbuf=null, fbuf=null, bands=[], raf=0, wake=null;
-  let listening=false, starting=false, runKey=null, aboveKey=null, aboveSince=null, lastAbove=0, t0=0;
+  let listening=false, starting=false, runKey=null, lastAbove=0, t0=0;
   let cur=null, prevCur=null;                      // cur = zuletzt erkanntes Gerät (steht in der Überschrift)
   let lastRes = { mill:0, mach:0 }, history = [];
   let calib=null, training=null, sm=null, prevGate=false;
-  let cand=null;                                   // Prüfphase: {k, start, last, n, miss, sum, sum2, shown}
+  let cand=null;                                   // Prüfphase: {k, start, last, n, miss, dbs}
 
   let mode = 'coffee';                              // 'coffee' | 'timer'
   const mkT = sec => ({ set:sec, left:sec, running:false, end:0, ringing:false, expired:false });
   const TM = [mkT(cfg.tlast), mkT(cfg.tlast2), mkT(cfg.tlast3)];   // drei unabhängige Timer; cfg.ord = Reihenfolge auf dem Bildschirm
-  const T = TM[0];
   const anyRing = () => TM.some(t => t.ringing);
   let tgt = 0; const dialKeys = ['', '', ''];
   const PID = [['panel', 'lbl', 'dial', 'digits', 'g1', 'r1'], ['panel2', 'lbl2', 'dial2', 'digits2', 'g2', 'r2'], ['panel3', 'lbl3', 'dial3', 'digits3', 'g3', 'r3']];
@@ -307,7 +306,7 @@
     let near = 0; for (const v of a) if (Math.abs(v - med) <= 6) near++;
     return sd <= cfg.sd && near / n >= 0.9;
   }
-  function setCand(c) { const was = cand && cand.shown; cand = c; if (was) ui(); }
+  function setCand(c) { cand = c; }
 
   // ---------- Pegelkurve (rot auf Dunkelblau, letzte ~8 s) ----------
   const HN = 240, lvlHist = new Float32Array(HN).fill(DB_MIN); let hLast = 0;
@@ -344,16 +343,12 @@
     s += '<g id="h" transform="rotate(0 100 100)"><line class="hand" x1="100" y1="114" x2="100" y2="20"/><circle class="hub" cx="100" cy="100" r="5"/></g>';
     return s;
   }
-  // drei Zeitvorgaben als Zeiger (für das erkannte Gerät)
+  // drei Zeitvorgaben als schlanke rote Pfeile von außen auf die Skala (für das erkannte Gerät; 0 = keiner)
   function renderTargets() {
-    let s = '';
-    if (cur) for (let i = 0; i < 3; i++) {
-      const t = cfg.pre[i][idx(cur)], a = (t % SCALE) * (360 / SCALE), r = a * Math.PI / 180;
-      s += '<line x1="100" y1="100" x2="100" y2="16" stroke="' + PCOL[i] + '" stroke-width="1.2" stroke-linecap="round" transform="rotate(' + a + ' 100 100)"/>';
-      s += '<text class="pn" fill="' + PCOL[i] + '" x="' + (100 + 95 * Math.sin(r)).toFixed(1) + '" y="' + (100 - 95 * Math.cos(r) + 3.5).toFixed(1) + '">' + (i + 1) + '</text>';
-    }
-    $('tg').innerHTML = s;
-    $('soll').textContent = cur ? 'Soll ' + cfg.pre.map(p => fmt(p[idx(cur)])).join(' · ') + ' s' : '';
+    const ts = cur ? cfg.pre.map(p => p[idx(cur)]).filter(t => t > 0) : [];
+    $('tg').innerHTML = ts.map(t => '<g transform="rotate(' + ((t % SCALE) * (360 / SCALE)) + ' 100 100)">' +
+      '<line class="mark" x1="100" y1="1" x2="100" y2="9"/><path class="markh" d="M100 18 L96.8 7.5 L103.2 7.5 Z"/></g>').join('');
+    $('soll').textContent = ts.length ? 'Soll ' + ts.map(fmt).join(' · ') + ' s' : '';
   }
   function show(s) {
     if (mode !== 'coffee') return;
@@ -369,7 +364,7 @@
   const pad2 = n => (n < 10 ? '0' : '') + n;
   const tfmt = sec => { sec = Math.max(0, Math.round(sec)); const h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60), r = sec % 60;
     return h ? h + ':' + pad2(m) + ':' + pad2(r) : m + ':' + pad2(r); };
-  const tleft = (t = T) => t.running ? Math.max(0, (t.end - Date.now()) / 1000) : t.left;
+  const tleft = t => t.running ? Math.max(0, (t.end - Date.now()) / 1000) : t.left;
 
   function timerDialSvg(sm) {
     let s = '<circle class="face" cx="100" cy="100" r="88"/><path class="wedge" d=""/>';
@@ -421,12 +416,14 @@
   // Brücke zur Android-App: Alarm, der auch im Hintergrund / bei gesperrtem Bildschirm klingelt
   const BR = window.KaffeeBridge || null;
   try { const c = BR && BR.getCrash ? BR.getCrash() : ''; if (c) { const cb = $('crashbox'); cb.style.display = ''; cb.textContent = 'Letzter Absturz: ' + c; cb.onclick = () => { try { BR.clearCrash(); } catch(e){} cb.style.display = 'none'; }; } } catch(e){}
-  window.ringChanged = () => { micBack(); try { $('ringname').textContent = 'Ton: ' + BR.getRingName(); } catch(e){} };
+  const ringChanged = () => { try { $('ringname').textContent = 'Ton: ' + BR.getRingName(); } catch(e){} };
   if (BR) { try { $('ringrow').style.display = ''; BR.setVibrate(!!cfg.vib); ringChanged(); } catch(e){} }
+  function hideRings() { if ($('rlist').style.display === 'none') return; $('rlist').style.display = 'none'; try { BR.stopPreview(); } catch(e){} micBack(); }
   // Klingeltöne direkt in der App auswählen (ohne fremdes Auswahlfenster) und kurz anspielen
   $('ringpick').onclick = () => {
     const box = $('rlist');
-    if (box.style.display !== 'none') { box.style.display = 'none'; try { BR.stopPreview(); } catch(e){} return; }
+    if (box.style.display !== 'none') { hideRings(); return; }
+    micPause();                                             // sonst klingt die Vorschau verzerrt
     let list = []; try { list = JSON.parse(BR.listRings()); } catch(e){}
     box.innerHTML = '';
     if (!list.length) { box.textContent = 'Keine Töne gefunden.'; }
@@ -439,14 +436,14 @@
     });
     box.style.display = '';
   };
-  $('ringdef').onclick = () => { try { BR.setRing(''); BR.stopPreview(); $('rlist').style.display = 'none'; ringChanged(); } catch(e){} };
+  $('ringdef').onclick = () => { try { BR.setRing(''); hideRings(); ringChanged(); } catch(e){} };
   $('vib').checked = !!cfg.vib;
   $('vib').onchange = () => { cfg.vib = $('vib').checked; saveCfg(); try { if (BR) BR.setVibrate(cfg.vib); } catch(e){} };
   // meldet der App alle laufenden Endzeiten (leer = keine); während des Klingelns bleibt der Dienst unberührt
   function syncAlarm() {
     if (!BR || anyRing()) return;
     const ends = TM.filter(t => t.running).map(t => Math.round(t.end));
-    try { if (BR.setAlarms) BR.setAlarms(ends.join(',')); else if (ends.length) BR.setAlarm(String(Math.min(...ends))); else BR.cancelAlarm(); } catch(e){}
+    try { BR.setAlarms(ends.join(',')); } catch(e){}
   }
 
   // Klingelton: altes Bakelit-Telefon, zwei Glocken, schnell abwechselnd angeschlagen (synthetisiert)
@@ -477,7 +474,18 @@
   let micResume = false;
   const micPause = () => { if (listening || starting) { micResume = true; stop(); } };
   const micBack = () => { if (micResume && mode === 'coffee' && !anyRing()) { micResume = false; start(); } };
+  const nativeRing = () => { try { return !!(BR && BR.isRinging()); } catch(e) { return false; } };
+  // App geöffnet, während der Dienst schon klingelt: Anzeige und „Stopp“ übernehmen
+  function adoptRing() {
+    if (anyRing() || !nativeRing()) return;
+    const due = TM.filter(t => (t.expired || t.running) && Date.now() >= t.end && Date.now() - t.end < 185000);
+    if (!due.length) { try { BR.ringStop(); } catch(e){} return; }
+    due.forEach(t => { t.running = false; t.left = 0; t.expired = false; t.ringing = true; });
+    toTimer(); startRing(); ui();
+  }
+  function toTimer() { mode = 'timer'; cfg.n = Math.max(cfg.n, needN()); micPause(); }
   function startRing() {
+    if (sheetOpen) closeSheet();                            // „Stopp“ darf nicht verdeckt sein
     micPause();
     if (ringSrc) return;                                    // es klingelt schon (zweiter Timer)
     if (BR && BR.ringNow) { try { BR.ringNow(); } catch(e){} }
@@ -490,6 +498,7 @@
     clearTimeout(ringStopT); ringStopT = setTimeout(() => { stopRing(); ui(); }, 180000);
   }
   function stopRing() {
+    if (!anyRing()) return;
     clearTimeout(ringStopT); TM.forEach(t => { if (t.ringing) { t.ringing = false; t.left = t.set; } }); setTimeout(micBack, 0);
     try { if (ringSrc) ringSrc.stop(); } catch(e){}
     ringSrc = null;
@@ -497,18 +506,20 @@
     syncAlarm();
   }
   function finishTimer(t) {
-    const late = Date.now() - t.end > 5000;                      // lange her (App war weg): nicht mehr klingeln
-    const bg = BR && document.visibilityState !== 'visible';     // im Hintergrund klingelt die App-Benachrichtigung
+    const bg = BR && document.visibilityState !== 'visible';     // im Hintergrund klingelt der Dienst der App
+    const late = Date.now() - t.end > 5000 && !nativeRing();     // lange her (App war weg): nicht mehr klingeln
     t.running = false; t.left = 0;
-    if (late || bg) { t.expired = true; syncAlarm(); }
+    if (bg) t.expired = true;                                    // hier NICHT syncAlarm(): das nähme dem Dienst den Alarm weg
+    else if (late) { t.expired = true; syncAlarm(); }
     else { t.ringing = true; startRing(); }
-    if (mode === 'coffee' && runKey === null) mode = 'timer';
+    if (runKey === null) toTimer();
     ui();
   }
   function setTime(sec, u = tgt) {
     const t = TM[u];
     sec = Math.max(1, Math.min(7200, Math.round(sec)));
-    stopRing(); t.running = false; t.expired = false; t.set = sec; t.left = sec;
+    if (t.ringing) stopRing();
+    t.running = false; t.expired = false; t.set = sec; t.left = sec;
     cfg[['tlast', 'tlast2', 'tlast3'][u]] = sec; saveCfg(); syncAlarm(); ui();
   }
   function timerGo(pos = 0) {
@@ -518,8 +529,8 @@
     else { ensureAudio(); t.expired = false; if (t.left <= 0) t.left = t.set; t.end = Date.now() + t.left * 1000; t.running = true; syncAlarm(); }
     ui();
   }
-  function timerReset(pos = 0) { const t = tAt(pos); stopRing(); t.expired = false; t.running = false; t.left = t.set; syncAlarm(); ui(); }
-  setInterval(() => { TM.forEach((t, id) => { if (!t.running) return; if (tleft(t) <= 0) finishTimer(t); else { const pos = cfg.ord.indexOf(id); if (mode === 'timer' && pos < cfg.n) tshow(pos); } }); }, 100);
+  function timerReset(pos = 0) { const t = tAt(pos); if (t.ringing) stopRing(); t.expired = false; t.running = false; t.left = t.set; syncAlarm(); ui(); }
+  setInterval(() => { TM.forEach((t, id) => { if (!t.running) return; if (tleft(t) <= 0) finishTimer(t); else { const pos = cfg.ord.indexOf(id); if (mode === 'timer' && pos < cfg.n && !document.hidden) tshow(pos); } }); }, 100);
 
   // Timer-Zustand überlebt einen Neustart der App (Endzeiten sind absolut)
   function saveTimers() { try { localStorage.setItem('kaffeeuhr-timers', JSON.stringify(TM.map(t => ({ set:t.set, left:t.left, running:t.running, end:t.end, expired:t.expired })))); } catch(e){} }
@@ -527,12 +538,12 @@
     const sv = JSON.parse(localStorage.getItem('kaffeeuhr-timers') || 'null');
     if (Array.isArray(sv)) sv.slice(0, 3).forEach((x, i) => {
       if (!x || !(x.set >= 1 && x.set <= 7200)) return;
-      const t = TM[i]; t.set = x.set; t.left = x.left >= 0 && x.left <= x.set ? x.left : x.set; t.expired = !!x.expired;
-      if (x.running && x.end > Date.now()) { t.running = true; t.end = x.end; }
+      const t = TM[i]; t.set = x.set; t.end = x.end || 0; t.left = x.left >= 0 && x.left <= x.set ? x.left : x.set; t.expired = !!x.expired;
+      if (x.running && x.end > Date.now()) t.running = true;
       else if (x.running) { t.left = 0; t.expired = true; }
     });
   } catch(e){}
-  const needN = () => Math.max(1, ...TM.map((t, id) => t.running ? cfg.ord.indexOf(id) + 1 : 0));   // so viele Plätze, dass alle laufenden Timer sichtbar sind
+  const needN = () => Math.max(1, ...TM.map((t, id) => t.running || t.ringing ? cfg.ord.indexOf(id) + 1 : 0));   // so viele Plätze, dass alle laufenden und klingelnden Timer sichtbar sind
   if (TM.some(t => t.running)) { mode = 'timer'; cfg.n = Math.max(cfg.n, needN()); }
   // ---------- Oberfläche ----------
   function ui() {
@@ -541,7 +552,6 @@
     saveTimers();
     document.body.classList.toggle('multi', mode === 'timer' && cfg.n > 1);
     document.body.classList.toggle('n3', mode === 'timer' && cfg.n > 2);
-    document.body.classList.toggle('n2', mode === 'timer' && cfg.n === 2);
     if (mode === 'timer') {
       const n = cfg.n;
       for (let pos = 0; pos < n; pos++) {
@@ -562,9 +572,9 @@
       $('lbl').classList.remove('ring');
       $('lbl').textContent = cur ? NAME[cur] : '';
       $('lbl').classList.toggle('unk', !cur);
-      $('status').innerHTML = listening ? '<b>Lausche</b>' : '';
+      $('status').innerHTML = !haveProf() ? '<b>Erst anlernen</b>' : listening ? '<b>Lausche</b>' : '';
       $('go').textContent = listening ? 'Stopp' : 'Start';
-      $('hist').innerHTML = history.slice(0, 6).map((h, i) =>
+      $('hist').innerHTML = history.map((h, i) =>
         (i ? '' : '<b>') + SHORT[h.k] + ' ' + fmt(h.t) + (i ? '' : '</b>')).join(' · ');
       renderTargets();
     }
@@ -590,28 +600,29 @@
   // Unterfenster (Zurück-Taste schließt es)
   let pushed = false, sheetOpen = null;
   function openSheet(id) {
+    if (sheetOpen === id) return;
     $(id).classList.add('open'); sheetOpen = id;
     try { history.pushState({ dlg:1 }, ''); pushed = true; } catch(e) { pushed = false; }
   }
   function closeSheet() {
     if (pushed) { pushed = false; try { history.back(); return; } catch(e){} }
-    if (sheetOpen) $(sheetOpen).classList.remove('open');
-    sheetOpen = null;
+    sheetGone();
   }
-  window.addEventListener('popstate', () => { pushed = false; if (sheetOpen) $(sheetOpen).classList.remove('open'); sheetOpen = null; });
+  function sheetGone() { pushed = false; if (sheetOpen) $(sheetOpen).classList.remove('open'); sheetOpen = null; hideRings(); }
+  window.addEventListener('popstate', sheetGone);
   const openDlg = () => { syncInputs(); openSheet('dlg'); };
   const closeDlg = closeSheet;
   function openTime(pos = 0) {
     const u = cfg.ord[pos]; tgt = u; const t = TM[u];
     $('tthead').textContent = cfg.n > 1 ? 'Timer ' + (u + 1) + ': Zeit' : 'Timer-Zeit';
     $('tmin').value = Math.floor(t.set / 60); $('tsec').value = t.set % 60;
-    $('chips').innerHTML = '';
-    cfg.tpre.forEach(p => {
+    const chips = () => { $('chips').innerHTML = ''; cfg.tpre.forEach(p => {
       const sec = Math.round(p * 60), b = document.createElement('button');
       b.textContent = tfmt(sec); if (sec === t.set) b.className = 'sel';
       b.onclick = () => { setTime(sec, u); closeSheet(); };
       $('chips').appendChild(b);
-    });
+    }); };
+    chips();
     const slots = $('slots'); slots.innerHTML = '';
     for (let i = 0; i < 6; i++) {
       const b = document.createElement('button'); b.textContent = 'Platz ' + (i + 1);
@@ -619,7 +630,8 @@
         const sec = (+$('tmin').value || 0) * 60 + (+$('tsec').value || 0), m = sec / 60;
         if (!(m >= 0.1 && m <= 120)) return;
         cfg.tpre[i] = Math.round(m * 1000) / 1000; saveCfg(); $('tp' + i).value = cfg.tpre[i];
-        b.textContent = '✓ ' + tfmt(Math.round(cfg.tpre[i] * 60)); setTimeout(() => openTime(pos), 700);
+        b.textContent = '✓ ' + tfmt(Math.round(cfg.tpre[i] * 60)); chips();
+        setTimeout(() => { b.textContent = 'Platz ' + (i + 1); }, 1200);
       };
       slots.appendChild(b);
     }
@@ -661,14 +673,18 @@
     return rms > 0 ? Math.max(DB_MIN, 20*Math.log10(rms)) : DB_MIN;
   }
 
+  let micRun = 0;                                    // zählt hoch, damit ein abgebrochener Start sein Mikrofon wieder schließt
   async function start() {
     if (listening || starting) return;
+    const run = ++micRun; let st = null;
     starting = true; setErr(''); ui();
     try {
-      stream = await navigator.mediaDevices.getUserMedia({ audio:{
+      st = await navigator.mediaDevices.getUserMedia({ audio:{
         echoCancellation:false, noiseSuppression:false, autoGainControl:false } });
+      if (run !== micRun) { st.getTracks().forEach(t => t.stop()); return; }
+      stream = st;
       ctx = new (window.AudioContext || window.webkitAudioContext)();
-      if (ctx.state === 'suspended') await ctx.resume();
+      if (ctx.state === 'suspended') ctx.resume();       // nicht warten: läuft an, sobald das System es erlaubt
       const src = ctx.createMediaStreamSource(stream);
       analyser = ctx.createAnalyser(); analyser.fftSize = 2048; analyser.smoothingTimeConstant = 0.3;
       src.connect(analyser);
@@ -676,6 +692,7 @@
       fbuf = new Float32Array(analyser.frequencyBinCount);
       makeBands();
     } catch (e) {
+      if (run !== micRun) return;
       starting = false;
       if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
       setErr('Mikrofon nicht verfügbar: ' + (e && e.name || e) +
@@ -683,12 +700,18 @@
       ui(); return;
     }
     starting = false;
-    listening = true; runKey = null; aboveSince = null; aboveKey = null; sm = null; prevGate = false;
-    try { if (navigator.wakeLock) wake = await navigator.wakeLock.request('screen'); } catch(e){}
+    listening = true; runKey = null; sm = null; prevGate = false;
     ui(); loop();
+    lockScreen();
   }
 
+  // Bildschirm anlassen (im Browser; die App macht das selbst)
+  async function lockScreen() {
+    if (BR || !navigator.wakeLock) return;
+    try { const w = await navigator.wakeLock.request('screen'); if (listening) wake = w; else w.release(); } catch(e){}
+  }
   function stop() {
+    micRun++; starting = false;
     listening = false; runKey = null; training = null; calib = null; cancelAnimationFrame(raf);
     if (stream) stream.getTracks().forEach(t => t.stop());
     if (ctx) ctx.close();
@@ -764,12 +787,11 @@
         if (m !== null || now - cand.last > GAP_MAX) setCand(null);
       } else if (cand) { cand.n++; cand.last = now; }
       if (cand) cand.dbs.push(db);                        // Pegel JEDES Frames (auch Lücken) für die Gleichmäßigkeit
-      if (!cand && m !== null) setCand({ k:m, start:now, last:now, n:1, miss:0, dbs:[db], shown:false });
+      if (!cand && m !== null) setCand({ k:m, start:now, last:now, n:1, miss:0, dbs:[db] });
       if (cand) {
-        const dur = now - cand.start, nm = cand.n - cand.miss;
+        const dur = now - cand.start;
         if (dur >= 400 && cand.miss / cand.n > MISS_MAX) setCand(null);        // zu lückenhaft
         else {
-          if (!cand.shown && dur >= 400) { cand.shown = true; ui(); }
           if (dur >= cfg.conf * 100) {
             if (steady(cand.dbs)) {                                          // sicher: läuft wirklich (gleichmäßiger Ton)
               runKey = cand.k; t0 = cand.start; lastAbove = now; prevCur = cur; cur = cand.k;
@@ -783,8 +805,8 @@
       if (gate && prof[k] && ds[k] <= cfg.tol * RUN_TOL) lastAbove = now;
       if (now - lastAbove >= cfg.hold * 100) {      // Geräusch vorbei
         const el = (lastAbove - t0) / 1000;
-        runKey = null; aboveKey = null; aboveSince = null;
-        if (el >= MIN_DUR) { lastRes[k] = el; history.unshift({ k, t:el }); }
+        runKey = null;
+        if (el >= MIN_DUR) { lastRes[k] = el; history.unshift({ k, t:el }); history.length = Math.min(history.length, 6); }
         else cur = prevCur;                          // Störung: Anzeige zurück
         show(cur ? lastRes[cur] : 0); ui();
       } else {
@@ -794,8 +816,13 @@
     raf = requestAnimationFrame(loop);
   }
 
+  function micReady() {
+    hideRings();
+    if (!listening) setErr(mode === 'timer' ? 'Zum Anlernen erst auf „Kaffee“ umschalten.' : 'Mikrofon läuft noch nicht – „Start“ tippen.');
+    return listening;
+  }
   function train(k) {
-    if (!listening) { setErr('Mikrofon läuft noch nicht – „Start“ tippen.'); return; }
+    if (!micReady()) return;
     setErr(''); runKey = null; cand = null;
     training = { key:k, end:performance.now() + TRAIN_MS, sum:new Array(NB).fill(0), n:0 };
     ui();
@@ -808,8 +835,7 @@
     $(P[3]).onclick = () => { if (mode === 'timer') openTime(pos); };
     dragHandle($(P[1]), pos);
   });
-  $('reset').onclick = () => { if (mode === 'timer') { timerReset(0); return; } lastRes = { mill:0, mach:0 }; history = []; runKey = null; cur = null;
-    aboveKey = null; aboveSince = null; show(0); ui(); };
+  $('reset').onclick = () => { if (mode === 'timer') { timerReset(0); return; } lastRes = { mill:0, mach:0 }; history = []; runKey = null; cur = null; show(0); ui(); };
   $('gear').onclick = openDlg;
   // Reihenfolge per Drag and Drop: Überschrift eines Timers greifen und auf eine andere Position ziehen
   function dragHandle(h, pos) {
@@ -845,7 +871,7 @@
   }
   // Taste „Timer“: Kaffee → 1 Timer → 2 → 3 → Kaffee
   $('mode').onclick = () => {
-    if (mode !== 'timer') { mode = 'timer'; cfg.n = needN(); micPause(); }
+    if (mode !== 'timer') { cfg.n = needN(); toTimer(); }
     else if (cfg.n < 3) cfg.n++;
     else { mode = 'coffee'; micBack(); }
     saveCfg(); ui();
@@ -901,25 +927,23 @@
   $('tr-mill').onclick = () => train('mill');
   $('tr-mach').onclick = () => train('mach');
   $('auto').onclick = () => {
-    if (!listening) { setErr('Mikrofon läuft noch nicht – „Start“ tippen.'); return; }
+    if (!micReady()) return;
     setErr(''); calib = { max:DB_MIN, end:performance.now() + 2000 };
     $('auto').textContent = 'Messe Hintergrund … (2 s, alles aus)';
   };
   window.addEventListener('pagehide', saveTimers);
-  document.addEventListener('visibilitychange', async () => {
-    if (document.visibilityState !== 'visible') saveTimers();
-    if (document.visibilityState === 'visible') syncAlarm();
-    if (document.visibilityState !== 'visible' || !listening) return;
-    try { if (navigator.wakeLock) wake = await navigator.wakeLock.request('screen'); } catch(e){}
-    // Mikrofon vom System beendet (z. B. App im Hintergrund)? Dann neu starten.
-    if (stream && stream.getAudioTracks().every(t => t.readyState === 'ended')) { stop(); start(); return; }
-    if (ctx && ctx.state === 'suspended') ctx.resume();
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) { saveTimers(); micPause(); return; }   // im Hintergrund kein offenes Mikrofon
+    adoptRing();
+    if (anyRing() && BR && !nativeRing()) { stopRing(); ui(); }  // inzwischen in der Benachrichtigung gestoppt
+    syncAlarm(); micBack(); ui();
   });
 
   try { const v = new URLSearchParams(location.search).get('v'); if (v) $('ver').textContent = 'Version ' + v; } catch(e){}
   ui();
-  if (!haveProf()) openDlg();
-  start();                                           // Lauschen sofort beim Start der App
+  if (!haveProf() && mode === 'coffee') openDlg();
+  adoptRing(); syncAlarm();
+  if (mode === 'coffee') start(); else micResume = true;     // Lauschen sofort beim Start der App
 })();
 </script>
 </body>

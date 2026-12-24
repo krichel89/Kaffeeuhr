@@ -5,10 +5,14 @@ import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
+import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.ServiceInfo;
+import android.graphics.drawable.Icon;
 import android.media.AudioAttributes;
 import android.media.MediaPlayer;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
@@ -16,155 +20,209 @@ import android.os.Looper;
 import android.os.PowerManager;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
-import android.content.SharedPreferences;
-import android.net.Uri;
 
-// Spielt den Klingelton selbst (Alarm-Lautstärke) und zeigt eine Benachrichtigung zum Beenden.
-// Läuft als Vordergrunddienst, damit der Ton auch bei gesperrtem Bildschirm zuverlässig kommt.
+/**
+ * Vordergrunddienst des Timers. Zwei Zustände: "läuft" (Benachrichtigung mit Countdown)
+ * und "klingelt" (Ton und Vibration in Alarm-Lautstärke, bis jemand stoppt, höchstens 3 min).
+ *
+ * Beendet wird er nur über Aufträge an ihn selbst (STOP, IDLE), nie über stopService():
+ * Android lässt die App abstürzen, wenn ein Dienst endet, bevor er startForeground() rufen konnte.
+ */
 public class AlarmService extends Service {
-    static final String CHANNEL = "timer_alarm2";
-    static final String CHANNEL_RUN = "timer_run";
-    private boolean ringing = false;
-    private Notification lastRing = null;
-    private long end = 0;
+    static final String RUN = "run";     // Timer laufen; Extra "ends" = Endzeiten in ms
+    static final String RING = "ring";   // jetzt klingeln
+    static final String STOP = "stop";   // Klingeln beenden; weitere laufende Timer bleiben
+    static final String IDLE = "idle";   // kein Timer läuft mehr (ein Klingeln geht weiter)
+
+    private static final String CHANNEL_RING = "timer_alarm2", CHANNEL_RUN = "timer_run";
+    private static final int ID_RUN = 1, ID_RING = 2;
+    private static final long RING_MAX = 180_000;
+
+    private static volatile boolean ringing = false, stopRequested = false;
+    private static volatile long[] ends = {};
+
+    private final Handler h = new Handler(Looper.getMainLooper());
+    private final Runnable selfRing = () -> { if (!MainActivity.visible) startRinging(); };
+    private final Runnable timeout = () -> { stopRinging(); showNextOrFinish(-1); };
     private MediaPlayer mp;
     private PowerManager.WakeLock wl;
-    private final Handler h = new Handler(Looper.getMainLooper());
+
+    /** Klingelt es gerade (und wurde noch nicht gestoppt)? */
+    static boolean isRinging() { return ringing && !stopRequested; }
+
+    static Intent intent(Context c, String action) {
+        return new Intent(c, AlarmService.class).setAction(action);
+    }
+
+    /** RUN und RING: Start als Vordergrunddienst. */
+    static void startForegroundAction(Context c, Intent i) {
+        if (Build.VERSION.SDK_INT >= 26) c.startForegroundService(i); else c.startService(i);
+    }
+
+    /** STOP und IDLE. Aus dem Hintergrund ohne laufenden Dienst verboten, dann gibt es auch nichts zu beenden. */
+    static void send(Context c, String action) {
+        if (STOP.equals(action)) stopRequested = true;
+        try { c.startService(intent(c, action)); } catch (IllegalStateException ignored) { }
+    }
 
     @Override
     public IBinder onBind(Intent i) { return null; }
 
     @Override
-    @SuppressWarnings("deprecation")
     public int onStartCommand(Intent intent, int flags, int startId) {
-        String act = intent == null ? "ring" : String.valueOf(intent.getAction());
-        if (act.equals("stop")) { stopSelf(); return START_NOT_STICKY; }
-        if (act.equals("quiet")) { if (ringing || end == 0) stopSelf(); return START_NOT_STICKY; }
-        // Wer startForegroundService() ruft, verlangt startForeground() – sonst stürzt die App ab
-        if (act.equals("run")) {
-            if (ringing && lastRing != null) { try { startForeground(AlarmReceiver.NOTIF_ID, lastRing); } catch (Exception e) { stopSelf(); } return START_NOT_STICKY; }
-            runMode(intent.getLongExtra("end", 0)); return START_NOT_STICKY;
+        String act = intent == null || intent.getAction() == null ? IDLE : intent.getAction();
+        switch (act) {
+            case RUN:
+                long[] e = intent.getLongArrayExtra("ends");
+                ends = e == null ? new long[0] : e;
+                if (ringing) foreground(ID_RING, ringNotification()); else showRunning(nextEnd());
+                break;
+            case RING:
+                if (ringing) foreground(ID_RING, ringNotification()); else startRinging();
+                break;
+            case STOP:
+                stopRinging();
+                showNextOrFinish(startId);
+                break;
+            default:
+                ends = new long[0];
+                if (!ringing) finish(startId);
         }
-        if (ringing) {
-            if (lastRing != null) { try { startForeground(AlarmReceiver.NOTIF_ID, lastRing); } catch (Exception e) { stopSelf(); } }
-            return START_NOT_STICKY;
-        }
-        ringing = true;
-        NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
-        Intent open = new Intent(this, MainActivity.class)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                .putExtra("alarm", true);
-        PendingIntent pi = PendingIntent.getActivity(this, 2, open,
-                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-        Notification.Builder b;
-        if (Build.VERSION.SDK_INT >= 26) {
-            NotificationChannel ch = new NotificationChannel(CHANNEL, "Timer", NotificationManager.IMPORTANCE_HIGH);
-            ch.setSound(null, null);       // der Ton kommt vom Dienst
-            ch.enableVibration(false);
-            nm.createNotificationChannel(ch);
-            b = new Notification.Builder(this, CHANNEL);
-        } else {
-            b = new Notification.Builder(this).setPriority(Notification.PRIORITY_HIGH);
-        }
-        b.setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
-                .setContentTitle("Timer abgelaufen")
-                .setContentText("Zum Beenden antippen")
-                .setCategory(Notification.CATEGORY_ALARM)
-                .setContentIntent(pi)
-                .setFullScreenIntent(pi, true)
-                .setOngoing(true);
-        Notification n = b.build();
-        lastRing = n;
-        try {
-            if (Build.VERSION.SDK_INT >= 29) {
-                startForeground(AlarmReceiver.NOTIF_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
-            } else {
-                startForeground(AlarmReceiver.NOTIF_ID, n);
-            }
-        } catch (Exception e) {
-            nm.notify(AlarmReceiver.NOTIF_ID, n);
-            ringing = false; stopSelf(); return START_NOT_STICKY;
-        }
-        try {
-            PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
-            wl = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "kaffeeuhr:alarm");
-            wl.acquire(190000);
-            AudioAttributes aa = new AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_ALARM)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build();
-            SharedPreferences sp = getSharedPreferences("kaffeeuhr", MODE_PRIVATE);
-            String uri = sp.getString("ring_uri", "");
-            if (!uri.isEmpty()) {
-                try {
-                    mp = new MediaPlayer();
-                    mp.setAudioAttributes(aa);
-                    mp.setDataSource(this, Uri.parse(uri));
-                    mp.prepare();
-                } catch (Exception e) {
-                    try { mp.release(); } catch (Exception ignored) { }
-                    mp = null;
-                }
-            }
-            if (mp == null) mp = MediaPlayer.create(this, R.raw.ring, aa, 0);
-            if (mp != null) { mp.setLooping(true); mp.start(); }
-            if (sp.getBoolean("vib", true)) {
-                Vibrator v = (Vibrator) getSystemService(VIBRATOR_SERVICE);
-                long[] pat = {0, 600, 400};
-                if (Build.VERSION.SDK_INT >= 26) v.vibrate(VibrationEffect.createWaveform(pat, 0), aa);
-                else v.vibrate(pat, 0, aa);
-            }
-        } catch (Exception ignored) {
-        }
-        h.postDelayed(this::stopSelf, 180000);
         return START_NOT_STICKY;
     }
 
-    // Timer läuft: Dauerbenachrichtigung mit Countdown in der Statuszeile; hält die App am Leben
+    private static long nextEnd() {
+        long now = System.currentTimeMillis(), min = Long.MAX_VALUE;
+        for (long e : ends) if (e > now) min = Math.min(min, e);
+        return min == Long.MAX_VALUE ? now : min;
+    }
+
+    private void showNextOrFinish(int startId) {
+        long now = System.currentTimeMillis();
+        for (long e : ends) if (e > now) { showRunning(nextEnd()); return; }
+        finish(startId);
+    }
+
     @SuppressWarnings("deprecation")
-    private void runMode(long endMs) {
-        if (ringing) return;
-        end = endMs;
-        NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
-        PendingIntent pi = PendingIntent.getActivity(this, 4,
-                new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP),
-                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-        Notification.Builder b;
-        if (Build.VERSION.SDK_INT >= 26) {
-            NotificationChannel ch = new NotificationChannel(CHANNEL_RUN, "Timer läuft", NotificationManager.IMPORTANCE_LOW);
-            ch.setSound(null, null);
-            nm.createNotificationChannel(ch);
-            b = new Notification.Builder(this, CHANNEL_RUN);
-        } else {
-            b = new Notification.Builder(this);
+    private void finish(int startId) {
+        h.removeCallbacksAndMessages(null);
+        stopForeground(true);
+        if (startId < 0) stopSelf(); else stopSelf(startId);   // mit Nummer: ein schon wartender Start bleibt gültig
+    }
+
+    private void foreground(int id, Notification n) {
+        try {
+            if (Build.VERSION.SDK_INT >= 29) startForeground(id, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
+            else startForeground(id, n);
+        } catch (RuntimeException e) {
+            getSystemService(NotificationManager.class).notify(id, n);
         }
-        b.setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+    }
+
+    @SuppressWarnings("deprecation")
+    private Notification.Builder builder(String channel, String name, int importance) {
+        if (Build.VERSION.SDK_INT < 26) return new Notification.Builder(this);
+        NotificationChannel ch = new NotificationChannel(channel, name, importance);
+        ch.setSound(null, null);           // Ton und Vibration kommen vom Dienst
+        ch.enableVibration(false);
+        getSystemService(NotificationManager.class).createNotificationChannel(ch);
+        return new Notification.Builder(this, channel);
+    }
+
+    private PendingIntent openApp(int code, String extra) {
+        Intent i = new Intent(this, MainActivity.class)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        if (extra != null) i.putExtra(extra, true);
+        return PendingIntent.getActivity(this, code, i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+    }
+
+    private void showRunning(long end) {
+        foreground(ID_RUN, builder(CHANNEL_RUN, "Timer läuft", NotificationManager.IMPORTANCE_LOW)
+                .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
                 .setContentTitle("Timer läuft")
                 .setContentText("Zum Öffnen antippen")
-                .setWhen(endMs).setShowWhen(true).setUsesChronometer(true)
-                .setOngoing(true).setContentIntent(pi);
-        if (Build.VERSION.SDK_INT >= 24) b.setChronometerCountDown(true);
-        Notification n = b.build();
+                .setWhen(end).setShowWhen(true).setUsesChronometer(true).setChronometerCountDown(true)
+                .setOngoing(true)
+                .setContentIntent(openApp(4, null))
+                .build());
+        // Zusätzlich zum Systemwecker selbst klingeln, falls die App nicht im Vordergrund ist
+        h.removeCallbacks(selfRing);
+        h.postDelayed(selfRing, Math.max(0, end - System.currentTimeMillis()));
+    }
+
+    @SuppressWarnings("deprecation")
+    private Notification ringNotification() {
+        PendingIntent stop = PendingIntent.getService(this, 6, intent(this, STOP),
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        return builder(CHANNEL_RING, "Timer", NotificationManager.IMPORTANCE_HIGH)
+                .setPriority(Notification.PRIORITY_MAX)
+                .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+                .setContentTitle("Timer abgelaufen")
+                .setContentText("Zum Beenden antippen")
+                .setCategory(Notification.CATEGORY_ALARM)
+                .setVisibility(Notification.VISIBILITY_PUBLIC)
+                .setContentIntent(openApp(2, "stopRing"))
+                .setFullScreenIntent(openApp(5, "alarm"), true)
+                .addAction(new Notification.Action.Builder((Icon) null, "Stopp", stop).build())
+                .setOngoing(true)
+                .build();
+    }
+
+    private void startRinging() {
+        if (ringing) return;
+        ringing = true;
+        stopRequested = false;
+        h.removeCallbacks(selfRing);
+        foreground(ID_RING, ringNotification());
+        wl = getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "kaffeeuhr:alarm");
+        wl.acquire(RING_MAX + 10_000);
+        AudioAttributes aa = new AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_ALARM)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build();
+        SharedPreferences sp = getSharedPreferences("kaffeeuhr", MODE_PRIVATE);
+        mp = open(sp.getString("ring_uri", ""), aa);
+        if (mp == null) mp = MediaPlayer.create(this, R.raw.ring, aa, 0);
+        if (mp != null) { mp.setLooping(true); mp.start(); }
+        if (sp.getBoolean("vib", true)) vibrate(aa);
+        h.postDelayed(timeout, RING_MAX);
+    }
+
+    /** Gewählter Ton des Geräts; null, wenn keiner gewählt ist oder er sich nicht abspielen lässt. */
+    private MediaPlayer open(String uri, AudioAttributes aa) {
+        if (uri.isEmpty()) return null;
+        MediaPlayer p = new MediaPlayer();
         try {
-            if (Build.VERSION.SDK_INT >= 29) startForeground(AlarmReceiver.NOTIF_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
-            else startForeground(AlarmReceiver.NOTIF_ID, n);
+            p.setAudioAttributes(aa);
+            p.setDataSource(this, Uri.parse(uri));
+            p.prepare();
+            return p;
         } catch (Exception e) {
-            stopSelf(); return;
+            p.release();
+            return null;
         }
-        // Zusätzlich zum Systemwecker: selbst klingeln, falls die App nicht im Vordergrund ist
-        h.removeCallbacksAndMessages(null);
-        h.postDelayed(() -> {
-            if (!MainActivity.visible && !ringing) {
-                try { startService(new Intent(this, AlarmService.class)); } catch (Exception ignored) { }
-            }
-        }, Math.max(0, endMs - System.currentTimeMillis()));
+    }
+
+    @SuppressWarnings("deprecation")
+    private void vibrate(AudioAttributes aa) {
+        Vibrator v = getSystemService(Vibrator.class);
+        long[] pattern = {0, 600, 400};
+        if (Build.VERSION.SDK_INT >= 26) v.vibrate(VibrationEffect.createWaveform(pattern, 0), aa);
+        else v.vibrate(pattern, 0, aa);
+    }
+
+    private void stopRinging() {
+        h.removeCallbacks(timeout);
+        if (mp != null) { mp.release(); mp = null; }
+        if (ringing) getSystemService(Vibrator.class).cancel();
+        if (wl != null && wl.isHeld()) wl.release();
+        wl = null;
+        ringing = false;
     }
 
     @Override
     public void onDestroy() {
         h.removeCallbacksAndMessages(null);
-        try { if (mp != null) { mp.stop(); mp.release(); } } catch (Exception ignored) { }
-        try { ((Vibrator) getSystemService(VIBRATOR_SERVICE)).cancel(); } catch (Exception ignored) { }
-        try { if (wl != null && wl.isHeld()) wl.release(); } catch (Exception ignored) { }
+        stopRinging();
         super.onDestroy();
     }
 }

@@ -1,13 +1,21 @@
 name: APK bauen
 
+# main: Test-APK als Artefakt. Tag "v…": zusätzlich ein GitHub-Release mit der APK.
+# Beides in einem Workflow, damit die Laufnummer (= versionCode) immer steigt.
 on:
   push:
     branches: [main]
+    tags: ['v*']
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write      # nur für das Release nötig
     steps:
       - uses: actions/checkout@v4
 
@@ -20,10 +28,24 @@ jobs:
         with:
           gradle-version: '8.9'
 
-      - name: Debug-APK bauen (signiert, direkt installierbar)
-        run: gradle --no-daemon assembleDebug
+      - name: Eingecheckte Seite passt zur Vorlage
+        run: python3 -I web/build.py && git diff --exit-code app/src/main/assets/index.html
+
+      - name: APK bauen (signiert, direkt installierbar)
+        run: |
+          gradle --no-daemon assembleRelease
+          cp app/build/outputs/apk/release/app-release.apk Kaffeeuhr.apk
 
       - uses: actions/upload-artifact@v4
         with:
-          name: espresso-stoppuhr-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: kaffeeuhr-apk
+          path: Kaffeeuhr.apk
+
+      - name: Release anlegen
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          cp Kaffeeuhr.apk "Kaffeeuhr-$TAG.apk"
+          gh release create "$TAG" "Kaffeeuhr-$TAG.apk" --title "Kaffeeuhr ${TAG#v}" --notes-file "release-notes/$TAG.md"
