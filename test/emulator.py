@@ -3,7 +3,7 @@
 Steuert die Seite über die WebView-Fernwartung (nur in Debug-APKs offen) und liest den
 Zustand des Dienstes aus dumpsys. Benötigt: adb, pip-Paket websocket-client.
 """
-import json, subprocess, sys, time, urllib.request
+import json, re, subprocess, sys, time, urllib.request
 import websocket
 
 PKG = 'de.krichel.espressostoppuhr'
@@ -68,12 +68,13 @@ def timer(pos, sec):
 def ringing():
     """Spielt die App gerade einen Ton auf dem Alarm-Kanal?"""
     d = sh('dumpsys', 'audio')
-    uid = sh('dumpsys', 'package', PKG).split('userId=')[1].split()[0]
+    uid = re.search(re.escape(PKG) + r' uid:(\d+)', sh('cmd', 'package', 'list', 'packages', '-U', PKG)).group(1)
     return any('u/pid:' + uid in l and 'state:started' in l and 'USAGE_ALARM' in l for l in d.splitlines())
 
 
 def alarms():
-    return sh('dumpsys', 'alarm').split('Alarm clock')[0].count('tag=*walarm*:' + PKG + '/.AlarmReceiver')
+    """Anstehende Wecker der App (jeder Eintrag einmal, Statistikteil von dumpsys zählt nicht)."""
+    return len(set(re.findall(r'Alarm\{(\w+) type \d+ \w+ \d+ (?:whenElapsed \d+ )?' + re.escape(PKG) + r'\}', sh('dumpsys', 'alarm'))))
 
 
 def wait(cond, sec):
@@ -127,6 +128,7 @@ check('Vordergrund: Stopp beendet Ton', wait(lambda: not ringing(), 5))
 # 2. Drei Timer angemeldet
 timer(1, 50); timer(2, 58); timer(3, 14)
 time.sleep(1)
+print('\n'.join(l for l in sh('dumpsys', 'alarm').splitlines() if PKG in l)[:1500])
 check('drei Wecker beim System angemeldet', alarms() == 3, f'{alarms()} gefunden')
 check('Dienst läuft mit Benachrichtigung', 'isForeground=true' in sh('dumpsys', 'activity', 'services', PKG))
 
