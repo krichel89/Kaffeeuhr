@@ -51,8 +51,7 @@
   .dial .tk.maj { stroke-width:2.4; opacity:1; }
   .dial text { font-family:var(--serif); text-anchor:middle; }
   .dial .num { fill:#0a1a3c; font-size:16px; font-weight:700; }
-  .dial .mark { stroke:#c4182b; stroke-width:1.6; stroke-linecap:round; }
-  .dial .markh { fill:#c4182b; }
+  .dial .mark { fill:#c4182b; }
   .dial .mtxt { fill:#5a6b8c; font-size:13px; }
   .dial .hand { stroke:#0a1a3c; stroke-width:1.5; stroke-linecap:round; }
   .dial .hub { fill:#0a1a3c; }
@@ -188,7 +187,7 @@
       <div class="hint" id="crashbox" style="display:none"></div>
 
       <div class="sec">Kaffeeuhr: Zeitvorgaben</div>
-      <div class="hint">Sekunden, 0 bis 30. Rote Pfeile am Zifferblatt für das gerade erkannte Gerät; 0 = kein Pfeil.</div>
+      <div class="hint">Sekunden, 0 bis 30. Rote Dreiecke im Zifferblatt für das gerade erkannte Gerät; 0 = kein Dreieck.</div>
       <div class="prow"><b>1</b><label>Mühle<input type="number" inputmode="decimal" step="0.5" min="0" max="30" id="pm0"></label><label>Kaffeemaschine<input type="number" inputmode="decimal" step="0.5" min="0" max="30" id="pc0"></label></div>
       <div class="prow"><b>2</b><label>Mühle<input type="number" inputmode="decimal" step="0.5" min="0" max="30" id="pm1"></label><label>Kaffeemaschine<input type="number" inputmode="decimal" step="0.5" min="0" max="30" id="pc1"></label></div>
       <div class="prow"><b>3</b><label>Mühle<input type="number" inputmode="decimal" step="0.5" min="0" max="30" id="pm2"></label><label>Kaffeemaschine<input type="number" inputmode="decimal" step="0.5" min="0" max="30" id="pc2"></label></div>
@@ -343,11 +342,12 @@
     s += '<g id="h" transform="rotate(0 100 100)"><line class="hand" x1="100" y1="114" x2="100" y2="20"/><circle class="hub" cx="100" cy="100" r="5"/></g>';
     return s;
   }
-  // drei Zeitvorgaben als schlanke rote Pfeile von außen auf die Skala (für das erkannte Gerät; 0 = keiner)
+  // drei Zeitvorgaben als spitze rote Dreiecke vom Rand nach innen, 18 lang = 1,5 × langer Skalenstrich
+  // (für das erkannte Gerät; 0 = keines)
   function renderTargets() {
     const ts = cur ? cfg.pre.map(p => p[idx(cur)]).filter(t => t > 0) : [];
     $('tg').innerHTML = ts.map(t => '<g transform="rotate(' + ((t % SCALE) * (360 / SCALE)) + ' 100 100)">' +
-      '<line class="mark" x1="100" y1="1" x2="100" y2="9"/><path class="markh" d="M100 18 L96.8 7.5 L103.2 7.5 Z"/></g>').join('');
+      '<path class="mark" d="M100 32.5 L97.2 14.5 L102.8 14.5 Z"/></g>').join('');
     $('soll').textContent = ts.length ? 'Soll ' + ts.map(fmt).join(' · ') + ' s' : '';
   }
   function show(s) {
