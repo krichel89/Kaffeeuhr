@@ -1,7 +1,10 @@
 name: APK bauen
 
-# main: APK als Artefakt. Tag "v…" (auch über "Releases > Draft a new release"): APK ans Release hängen.
-# Beides in einem Workflow, damit die Laufnummer (= versionCode) immer steigt.
+# Jeder Push auf main: APK als Artefakt.
+# Release: Gibt es zur Version in app/build.gradle (z. B. 1.2) die Datei release-notes/v1.2.md, aber noch
+# kein Release v1.2, legt dieser Ablauf Tag und Release an. Die Datei also erst anlegen, wenn veröffentlicht
+# werden soll. Ein von Hand angelegter Tag "v…" geht weiterhin.
+# Alles in einem Workflow, damit die Laufnummer (= versionCode) immer steigt.
 on:
   push:
     branches: [main]
@@ -41,18 +44,24 @@ jobs:
           name: kaffeeuhr-apk
           path: Kaffeeuhr.apk
 
-      - name: Release füllen
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: Release veröffentlichen, falls fällig
+        if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
         run: |
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            TAG="$GITHUB_REF_NAME"
+          else
+            TAG="v$(sed -nE 's/.*versionName "([0-9]+\.[0-9]+)\..*/\1/p' app/build.gradle)"
+          fi
           APK="Kaffeeuhr-$TAG.apk"; NOTES="release-notes/$TAG.md"
+          if [ ! -f "$NOTES" ]; then echo "Keine $NOTES, kein Release"; exit 0; fi
           cp Kaffeeuhr.apk "$APK"
-          # Auf GitHub von Hand angelegt? Dann nur ergänzen, sonst neu anlegen
-          if gh release view "$TAG" >/dev/null 2>&1; then
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" "$APK" --target "$GITHUB_SHA" --title "Kaffeeuhr ${TAG#v}" --notes-file "$NOTES"
+          elif [ "$GITHUB_REF_TYPE" = tag ]; then       # auf GitHub von Hand angelegt: ergänzen
             gh release upload "$TAG" "$APK" --clobber
             gh release edit "$TAG" --title "Kaffeeuhr ${TAG#v}" --notes-file "$NOTES"
           else
-            gh release create "$TAG" "$APK" --title "Kaffeeuhr ${TAG#v}" --notes-file "$NOTES"
+            echo "$TAG ist schon veröffentlicht"
           fi
