@@ -13,7 +13,7 @@ android {
         // Jeder GitHub-Actions-Lauf hat eine fortlaufende Nummer -> versionCode steigt mit jedem Build
         def run = (System.getenv('GITHUB_RUN_NUMBER') ?: '1').toInteger()
         versionCode run
-        versionName "1.1.${run}"
+        versionName "1.2.${run}"
     }
 
     // Fester Debug-Schluessel im Repo: gleiche Signatur bei jedem Build -> Updates klappen
